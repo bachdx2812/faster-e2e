@@ -43,9 +43,10 @@ base('launch(): shared when options allow, private otherwise', async () => {
   const p = await (await shared.newContext()).newPage();
   await p.goto(page1);
   expect(await withSlot(() => p.textContent('h1'))).toBe('ok');
-  const before = (await status()).browsers.length;
   const priv = await launch(chromium, { headless: true, env: { ...process.env } }, { resolveFrom: import.meta.url });
-  expect((await status()).browsers.length).toBe(before);     // no new shared server
+  // No shared server was started for it. (Counting servers would race with the other tests running in parallel.)
+  expect((await status()).browsers.some(b => b.key.includes('"env"'))).toBe(false);
+  expect(priv.isConnected()).toBe(true);
   await priv.close(); await shared.close();
   await expect.poll(async () => (await status()).browsers.find(key)?.holders ?? 0).toBe(0);
 });

@@ -19,7 +19,7 @@ gate.on('upgrade', (req, client, head) => {
       'Run it without --browser (plain "faster-e2e run -- <command>"), or unset PW_TEST_CONNECT_WS_ENDPOINT.';
     return client.end(`HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`);
   }
-  const upstream = net.connect(+target.port, target.hostname, () => {
+  const upstream = net.connect({ port: +target.port, host: target.hostname.replace(/^\[|\]$/g, ''), autoSelectFamily: true }, () => {
     let raw = `${req.method} ${req.url} HTTP/${req.httpVersion}\r\n`;
     for (let i = 0; i < req.rawHeaders.length; i += 2) raw += `${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}\r\n`;
     upstream.write(raw + '\r\n');

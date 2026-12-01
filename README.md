@@ -1,5 +1,7 @@
 # faster-e2e
 
+[![test](https://github.com/bachdx2812/faster-e2e/actions/workflows/test.yml/badge.svg)](https://github.com/bachdx2812/faster-e2e/actions/workflows/test.yml)
+
 Make Playwright e2e tests for web services and web games cheap enough to run from many AI coding agents on one machine.
 
 When several agents each run `playwright test` at the same time, every one of them launches its own browser. The machine lags, tests slow down several-fold, and timing-dependent tests start failing for reasons that have nothing to do with the code. `faster-e2e` is a small wrapper around Playwright's `test` that fixes this with three things:
@@ -37,7 +39,7 @@ Two things worth knowing for games:
 npm i -D github:bachdx2812/faster-e2e
 ```
 
-Requires `@playwright/test` 1.40+ in your project. Developed and tested on Node 26 on macOS; Linux should behave the same, Windows is untested. TypeScript types are included.
+Requires `@playwright/test` 1.40+ in your project. CI runs the tests on Linux and macOS with Node 20, 22 and 24; Windows is untested. TypeScript types are included.
 
 ## Usage
 
@@ -143,7 +145,7 @@ Visibility checks (`hidden`, `display:none`, `visibility:hidden`), clicking a co
 
 ## Benchmarks
 
-Apple M5, 10 cores, 24 GB, Playwright 1.65, Lightpanda 1.1.0-nightly. Each agent runs a real `playwright test` with 6 tests (log in, load 300 rows, add 3 items, toggle one) against a small local app. RAM is summed RSS, which double-counts shared pages and includes Playwright's own Node processes, so treat it as relative.
+Apple M5, 10 cores, 24 GB, Playwright 1.65, Lightpanda 1.1.0-nightly. Each agent runs a real `playwright test` with 6 tests (log in, load 300 rows, add 3 items, toggle one) against a small local app. RAM is summed RSS, which double-counts shared pages and includes Playwright's own Node processes, so treat it as relative. These two tables were measured on the first release; the broker has since moved to a Unix socket, and a slot round trip costs about 0.2 ms per test.
 
 **16 agents, Chromium** (`node bench/bench2.js`):
 

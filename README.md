@@ -23,7 +23,7 @@ You are probably one of several agents working on this machine at the same time.
 
 ### Run tests
 
-Run from the project directory. If the package is missing and you may add dev dependencies: `npm i -D github:bachdx2812/faster-e2e`.
+Run from the project directory. If the package is missing and you may add dev dependencies: `npm i -D github:bachdx2812/faster-e2e`. In a pnpm or yarn project use that package manager instead (`pnpm add -D github:bachdx2812/faster-e2e`, and `pnpm exec` where the commands below say `npx`).
 
 | You are running | Command |
 |---|---|

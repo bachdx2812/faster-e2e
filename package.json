@@ -1,0 +1,54 @@
+{
+  "name": "faster-e2e",
+  "version": "0.1.0",
+  "description": "Machine-wide test queue, shared browser server and optional Lightpanda engine for Playwright e2e suites run by many AI coding agents at once",
+  "main": "src/index.js",
+  "keywords": [
+    "playwright",
+    "e2e",
+    "testing",
+    "ai-agents",
+    "coding-agents",
+    "lightpanda",
+    "headless-browser",
+    "test-queue"
+  ],
+  "author": "bachdx2812",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "bin": {
+    "faster-e2e": "bin/faster-e2e.js"
+  },
+  "peerDependencies": {
+    "@playwright/test": ">=1.40"
+  },
+  "devDependencies": {
+    "@lightpanda/browser": "^1.2.0",
+    "@playwright/test": "^1.65.1",
+    "happy-dom": "^21.0.4",
+    "playwright": "^1.65.1"
+  },
+  "allowScripts": {
+    "@lightpanda/browser@1.2.0": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bachdx2812/faster-e2e.git"
+  },
+  "homepage": "https://github.com/bachdx2812/faster-e2e#readme",
+  "bugs": {
+    "url": "https://github.com/bachdx2812/faster-e2e/issues"
+  },
+  "files": [
+    "src",
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18.14"
+  }
+}

@@ -1,0 +1,54 @@
+[
+ {
+  "mode": "dom",
+  "agents": 1,
+  "tests": 6,
+  "failed": 0,
+  "wall_s": 3.11,
+  "cpu_s": 1.7,
+  "peak_rss_mb": 244,
+  "browser_procs": 0,
+  "avg_startup_ms": 0,
+  "avg_test_ms": 369,
+  "max_test_ms": 621
+ },
+ {
+  "mode": "dom",
+  "agents": 4,
+  "tests": 24,
+  "failed": 0,
+  "wall_s": 6.51,
+  "cpu_s": 7.5,
+  "peak_rss_mb": 961,
+  "browser_procs": 0,
+  "avg_startup_ms": 0,
+  "avg_test_ms": 783,
+  "max_test_ms": 1300
+ },
+ {
+  "mode": "dom",
+  "agents": 8,
+  "tests": 48,
+  "failed": 0,
+  "wall_s": 8.32,
+  "cpu_s": 12.8,
+  "peak_rss_mb": 1926,
+  "browser_procs": 0,
+  "avg_startup_ms": 0,
+  "avg_test_ms": 897,
+  "max_test_ms": 1651
+ },
+ {
+  "mode": "dom",
+  "agents": 16,
+  "tests": 96,
+  "failed": 0,
+  "wall_s": 8.53,
+  "cpu_s": 28.6,
+  "peak_rss_mb": 3849,
+  "browser_procs": 0,
+  "avg_startup_ms": 0,
+  "avg_test_ms": 980,
+  "max_test_ms": 1755
+ }
+]

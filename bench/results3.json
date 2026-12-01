@@ -1,0 +1,93 @@
+[
+ {
+  "label": "1 agent, headless shell",
+  "agents": 1,
+  "tests_ok": 6,
+  "failed_agents": 0,
+  "wall_s": 2.2,
+  "cpu_s": 1.6,
+  "peak_rss_mb": 709,
+  "browser_procs": 4,
+  "test_p50_ms": 229,
+  "test_max_ms": 232,
+  "max_queue_wait_s": 0
+ },
+ {
+  "label": "1 agent, Lightpanda",
+  "agents": 1,
+  "tests_ok": 6,
+  "failed_agents": 0,
+  "wall_s": 1.1,
+  "cpu_s": 0.9,
+  "peak_rss_mb": 500,
+  "browser_procs": 1,
+  "test_p50_ms": 58,
+  "test_max_ms": 66,
+  "max_queue_wait_s": 0
+ },
+ {
+  "label": "headless shell, không hàng đợi",
+  "agents": 16,
+  "tests_ok": 96,
+  "failed_agents": 0,
+  "wall_s": 7.2,
+  "cpu_s": 40.1,
+  "peak_rss_mb": 9235,
+  "browser_procs": 61,
+  "test_p50_ms": 543,
+  "test_max_ms": 942,
+  "max_queue_wait_s": 0
+ },
+ {
+  "label": "hàng đợi 5 slot + browser chung",
+  "agents": 16,
+  "tests_ok": 96,
+  "failed_agents": 0,
+  "wall_s": 9.1,
+  "cpu_s": 34.3,
+  "peak_rss_mb": 6959,
+  "browser_procs": 8,
+  "test_p50_ms": 292,
+  "test_max_ms": 385,
+  "max_queue_wait_s": 1.4
+ },
+ {
+  "label": "Lightpanda, không hàng đợi",
+  "agents": 16,
+  "tests_ok": 96,
+  "failed_agents": 0,
+  "wall_s": 5.8,
+  "cpu_s": 27.7,
+  "peak_rss_mb": 6156,
+  "browser_procs": 1,
+  "test_p50_ms": 281,
+  "test_max_ms": 536,
+  "max_queue_wait_s": 0
+ },
+ {
+  "label": "Lightpanda + hàng đợi 5 slot",
+  "agents": 16,
+  "tests_ok": 96,
+  "failed_agents": 0,
+  "wall_s": 11.9,
+  "cpu_s": 30.8,
+  "peak_rss_mb": 6421,
+  "browser_procs": 1,
+  "test_p50_ms": 294,
+  "test_max_ms": 665,
+  "max_queue_wait_s": 1.1
+ },
+ {
+  "label": "Lightpanda + hàng đợi 10 slot",
+  "agents": 16,
+  "tests_ok": 96,
+  "failed_agents": 0,
+  "wall_s": 9.6,
+  "cpu_s": 31.3,
+  "peak_rss_mb": 6288,
+  "browser_procs": 1,
+  "test_p50_ms": 426,
+  "test_max_ms": 615,
+  "max_queue_wait_s": 0.6
+ }
+]

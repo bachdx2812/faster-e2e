@@ -78,6 +78,7 @@ Keep that command running in the background while you work and kill it when you 
 | A Playwright version mismatch when connecting | Run from the project directory, so the shared browser is started with the project's own Playwright version |
 | `Lightpanda binary not found` | Drop `--engine lightpanda`, or install `@lightpanda/browser` |
 | `could not start the broker` | `~/.faster-e2e` must be writable; then `npx faster-e2e start` |
+| `the shared browser is Chromium, but this project asked for firefox` (or `webkit`) | Run that project without `--browser`: `npx faster-e2e run -- npx playwright test`. It still queues, with its own browser |
 | The CDP port is taken | Set `FASTER_E2E_CDP_PORT` to a free port |
 | `launchOptions` from the Playwright config have no effect | With `run --browser`, Playwright connects to the shared browser and skips them. Use `--profile` for GPU rendering, or the `fast()` wrapper, which honours them |
 
@@ -307,7 +308,7 @@ What the numbers say (web services):
 ## Caveats
 
 - Agents that share one checkout need separate Playwright `outputDir`s. Otherwise they delete each other's results directory and tests fail. Separate git worktrees avoid this.
-- The shared browser applies to Chromium only. With `fast()`, Firefox and WebKit projects launch their own browser as usual and still go through the queue. `faster-e2e run --browser` points every project at the shared Chromium, so do not use `--browser` on a run that includes Firefox or WebKit projects; plain `faster-e2e run --` is fine. Firefox and WebKit are covered by code path only, not by this repository's tests. Each Playwright version and each distinct set of launch options gets its own browser server, since client and server versions must match. A shared browser nobody is connected to is closed after 30 seconds.
+- The shared browser applies to Chromium only. With `fast()`, Firefox and WebKit projects launch their own browser as usual and still go through the queue. `faster-e2e run --browser` points every project at the shared Chromium; a Firefox or WebKit project in that run is refused with an error naming the fix, instead of silently running on Chromium. Run those projects with plain `faster-e2e run --`. Each Playwright version and each distinct set of launch options gets its own browser server, since client and server versions must match. A shared browser nobody is connected to is closed after 30 seconds.
 - A shared browser means agents share one browser process. If your tests measure frame rate or CPU of the page itself, other agents' pages in the same browser can skew that; use `shared: false` (or `FASTER_E2E_SHARED=0`) and rely on the queue.
 - The queue only governs browser tests. Dev servers, builds and type checks from other agents still compete for CPU unless you wrap them in `faster-e2e run --`.
 - Every test wrapped by `fast()` takes a slot, including tests that never open a page. Import Playwright's plain `test` in API-only spec files.

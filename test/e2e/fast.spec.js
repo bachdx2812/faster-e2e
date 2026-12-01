@@ -68,3 +68,15 @@ base('endpoint(): Playwright and CDP endpoints for any client', async () => {
   expect((await (await fetch(e.cdpEndpoint + '/json/version')).json()).webSocketDebuggerUrl).toMatch(/^ws:/);
   await viaCdp.close(); await viaPlaywright.close(); e.release();
 });
+
+base('the shared browser refuses a client that expects another engine', async () => {
+  const e = await endpoint({ resolveFrom: import.meta.url });
+  try {
+    // What a Firefox or WebKit project sends when PW_TEST_CONNECT_WS_ENDPOINT points it here.
+    await expect(chromium.connect(e.wsEndpoint, { headers: { 'x-playwright-browser': 'webkit' } }))
+      .rejects.toThrow(/shared browser is Chromium.*asked for webkit/s);
+    const ok = await chromium.connect(e.wsEndpoint);
+    expect(ok.browserType().name()).toBe('chromium');
+    await ok.close();
+  } finally { e.release(); }
+});

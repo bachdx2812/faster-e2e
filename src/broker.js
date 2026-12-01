@@ -131,6 +131,9 @@ function listen(retry = true) {
   });
   server.listen(SOCKET, pump);
 }
-if (process.platform !== 'win32') fs.mkdirSync(HOME, { recursive: true, mode: 0o700 });
+if (process.platform !== 'win32') {
+  fs.mkdirSync(HOME, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(path.dirname(SOCKET), { recursive: true, mode: 0o700 });
+}
 listen();
 process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);

@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fe2e-cli-'));
 const bin = fileURLToPath(new URL('../bin/faster-e2e.js', import.meta.url));
-const cli = (...args) => {
+const cli = (...args) => cliIn(home, ...args);
+const cliIn = (home, ...args) => {
   const r = spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8', timeout: 20_000, env: { ...process.env, FASTER_E2E_HOME: home, FASTER_E2E_SLOTS: '3', FASTER_E2E_SOCKET: '' } });
   if (r.error) throw new Error(`faster-e2e ${args.join(' ')} did not finish: ${r.error.message}\nstdout: ${r.stdout}\nstderr: ${r.stderr}`);
   return r;
@@ -43,4 +44,13 @@ test('guide prints the agent instructions', () => {
   assert.match(out, /--profile game/);
   assert.doesNotMatch(out, /\]\(#/);          // no dangling in-page links once pasted elsewhere
   assert.doesNotMatch(out, /agents:(start|end)/);
+});
+
+test('a home directory too deep for a Unix socket still gets a broker', { skip: process.platform === 'win32' }, () => {
+  const deep = path.join(home, 'x'.repeat(60), 'y'.repeat(60));
+  try {
+    assert.equal(JSON.parse(cliIn(deep, 'start').stdout).slots, 3);
+    assert.equal(JSON.parse(cliIn(deep, 'status', '--json').stdout).active, 0);
+    assert.equal(JSON.parse(cli('status', '--json').stdout).served >= 0, true);   // the default-home broker is a different one
+  } finally { cliIn(deep, 'stop'); }
 });

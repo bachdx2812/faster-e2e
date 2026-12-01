@@ -197,7 +197,7 @@ The third argument takes `profile` and, if Playwright is not installed in the cu
 | `FASTER_E2E_QUEUE` | on (off with Lightpanda) | `0` = disable the queue, `1` = force it on |
 | `FASTER_E2E_LP_PORT` | `4578` | Local port Lightpanda listens on |
 | `FASTER_E2E_CDP_PORT` | `4579` | Local CDP port of the shared Chromium (only with `--cdp`) |
-| `FASTER_E2E_HOME` | `~/.faster-e2e` | Directory holding the broker socket |
+| `FASTER_E2E_HOME` | `~/.faster-e2e` | Directory holding the broker socket. If the path is too long for a Unix socket (about 100 bytes), the socket goes to `/tmp/faster-e2e-<uid>/` instead |
 | `FASTER_E2E_IDLE_MS` | `600000` | Idle time before the broker shuts itself down |
 | `FASTER_E2E_BROWSER_GRACE_MS` | `30000` | How long an unused shared browser is kept before it is closed |
 
@@ -307,7 +307,7 @@ What the numbers say (web services):
 ## Caveats
 
 - Agents that share one checkout need separate Playwright `outputDir`s. Otherwise they delete each other's results directory and tests fail. Separate git worktrees avoid this.
-- The shared browser applies to Chromium only. Other browsers launch normally. Each Playwright version and each distinct set of launch options gets its own browser server, since client and server versions must match. A shared browser nobody is connected to is closed after 30 seconds.
+- The shared browser applies to Chromium only. With `fast()`, Firefox and WebKit projects launch their own browser as usual and still go through the queue. `faster-e2e run --browser` points every project at the shared Chromium, so do not use `--browser` on a run that includes Firefox or WebKit projects; plain `faster-e2e run --` is fine. Firefox and WebKit are covered by code path only, not by this repository's tests. Each Playwright version and each distinct set of launch options gets its own browser server, since client and server versions must match. A shared browser nobody is connected to is closed after 30 seconds.
 - A shared browser means agents share one browser process. If your tests measure frame rate or CPU of the page itself, other agents' pages in the same browser can skew that; use `shared: false` (or `FASTER_E2E_SHARED=0`) and rely on the queue.
 - The queue only governs browser tests. Dev servers, builds and type checks from other agents still compete for CPU unless you wrap them in `faster-e2e run --`.
 - Every test wrapped by `fast()` takes a slot, including tests that never open a page. Import Playwright's plain `test` in API-only spec files.

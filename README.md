@@ -178,10 +178,10 @@ Apple M5, 10 cores, 24 GB, Playwright 1.65, Lightpanda 1.1.0-nightly. Each agent
 | Private + GPU, no queue | 17.8 s | 23 s | 3.7 GB | 60.0 | 1.2 |
 | Private, default rendering + queue (4 slots) | 27.0 s | 44 s | 3.7 GB | 60.1 | 59.8 |
 | Shared + GPU + queue (4 slots) | 27.6 s | 13 s | 2.0 GB | 59.9 | 59.8 |
-| Shared + GPU + queue (6 slots) — the `game` profile | 22.7 s | 11 s | 2.3 GB | 60.0 | 59.7 |
+| Shared + GPU + queue (6 slots) | 22.7 s | 11 s | 2.3 GB | 60.0 | 59.7 |
 | Private + GPU + queue (6 slots) | 18.4 s | 15 s | 3.6 GB | 60.0 | 59.7 |
 
-A single agent used 3.6 s of CPU with default rendering and 1.2 s on the GPU. Another unrelated browser session was running on the machine during these runs, so absolute numbers are slightly pessimistic.
+The two "Shared + GPU + queue" rows are what the `game` profile does; its default slot count is half the CPU cores (5 on this machine, between the two measured rows). A single agent used 3.6 s of CPU with default rendering and 1.2 s on the GPU. Another unrelated browser session was running on the machine during these runs, so absolute numbers are slightly pessimistic.
 
 - A shared browser without the queue is the worst option for a game: every page competes inside one browser and the frame rate collapses. (Its low CPU figure is only because it rendered a third of the frames.)
 - The queue alone restores 60 fps. The GPU alone cuts CPU about 5x but stalls unpredictably. Together they give stable frames at about a ninth of the CPU.

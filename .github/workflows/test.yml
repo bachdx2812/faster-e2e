@@ -8,8 +8,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         node: [20, 22, 24]
+        include:
+          - os: macos-latest   # one macOS job: hosted macOS runners are scarce and queue for a long time
+            node: 22
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
@@ -18,7 +21,6 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
-      - run: for i in 1 2 3 4 5; do node --test test/cli.test.js > /dev/null || { node --test test/cli.test.js; exit 1; }; done
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -124,7 +124,7 @@ Two things worth knowing for games:
 npm i -D github:bachdx2812/faster-e2e
 ```
 
-Requires `@playwright/test` 1.40+ in your project. CI runs the tests on Linux and macOS with Node 20, 22 and 24; Windows is untested. TypeScript types are included.
+Requires `@playwright/test` 1.40+ in your project. CI runs the tests on Linux with Node 20, 22 and 24 and on macOS with Node 22; Windows is untested. TypeScript types are included.
 
 ## Usage
 

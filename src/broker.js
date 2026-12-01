@@ -10,7 +10,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { HOME, SOCKET } from './paths.js';
+import { home, socketPath } from './paths.js';
+
+const HOME = home(), SOCKET = socketPath();
 
 const num = (v, d) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n >= 1 ? n : d; };
 const SLOTS = num(process.env.FASTER_E2E_SLOTS, Math.max(2, Math.floor(os.availableParallelism() / 2)));

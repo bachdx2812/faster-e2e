@@ -1,11 +1,11 @@
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { SOCKET } from './paths.js';
+import { socketPath } from './paths.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const get = (path, timeout = 2000) => new Promise((resolve, reject) => {
-  const req = http.get({ socketPath: SOCKET, path, timeout }, res => {
+  const req = http.get({ socketPath: socketPath(), path, timeout }, res => {
     let b = ''; res.on('data', d => b += d);
     res.on('end', () => { try { resolve(JSON.parse(b)); } catch (e) { reject(e); } });
     res.on('error', reject);
@@ -19,13 +19,13 @@ export async function ensureBroker() {
   try { return await get('/status'); } catch {}
   spawn(process.execPath, [fileURLToPath(new URL('./broker.js', import.meta.url))], { detached: true, stdio: 'ignore' }).unref();
   for (let i = 0; i < 100; i++) { await sleep(50); try { return await get('/status'); } catch {} }
-  throw new Error('faster-e2e: could not start the broker at ' + SOCKET);
+  throw new Error('faster-e2e: could not start the broker at ' + socketPath());
 }
 
 // Opens a long-lived request; resolves to a release function once `word` arrives, or null if the broker went away.
 const lease = (path, word) => new Promise(resolve => {
   let granted = false;
-  const req = http.get({ socketPath: SOCKET, path, agent: false }, res => {
+  const req = http.get({ socketPath: socketPath(), path, agent: false }, res => {
     res.on('data', d => { if (!granted && String(d).includes(word)) { granted = true; resolve(() => req.destroy()); } });
     res.on('close', () => { if (!granted) resolve(null); });
     res.on('error', () => {});

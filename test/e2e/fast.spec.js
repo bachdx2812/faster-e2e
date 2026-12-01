@@ -1,5 +1,5 @@
 import { test as base, expect, chromium } from '@playwright/test';
-import { fast, launch, withSlot, status } from '../../src/index.js';
+import { fast, launch, withSlot, status, endpoint } from '../../src/index.js';
 
 const page1 = 'data:text/html,<h1>ok</h1><canvas></canvas>';
 const service = fast(base);
@@ -54,4 +54,17 @@ base('rejects unknown engine and profile', () => {
   expect(() => fast(base, { engine: 'firefox' })).toThrow(/unknown engine/);
   expect(() => fast(base, { profile: 'fps' })).toThrow(/unknown profile/);
   expect(() => fast(base, { profile: 'game', engine: 'lightpanda' })).toThrow(/does not render/);
+});
+
+base('endpoint(): Playwright and CDP endpoints for any client', async () => {
+  const e = await endpoint({ cdp: true, resolveFrom: import.meta.url });
+  expect(e.wsEndpoint).toMatch(/^ws:\/\//);
+  const viaPlaywright = await chromium.connect(e.wsEndpoint);
+  const viaCdp = await chromium.connectOverCDP(e.cdpEndpoint);
+  expect(viaCdp.version()).toBe(viaPlaywright.version());   // the same browser, two protocols
+  const p = await (await viaCdp.newContext()).newPage();
+  await p.goto(page1);
+  expect(await p.textContent('h1')).toBe('ok');
+  expect((await (await fetch(e.cdpEndpoint + '/json/version')).json()).webSocketDebuggerUrl).toMatch(/^ws:/);
+  await viaCdp.close(); await viaPlaywright.close(); e.release();
 });

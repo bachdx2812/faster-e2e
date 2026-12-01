@@ -80,6 +80,26 @@ export async function launch(chromium, options = {}, { engine: e, profile, resol
     resolveFrom: [...(resolveFrom ? [toDir(resolveFrom)] : []), process.cwd()] });
 }
 
+/**
+ * Protocol-level access for any tool or language: finds (or starts) the shared browser and holds it.
+ * Resolves to { wsEndpoint, cdpEndpoint, release }:
+ *  - wsEndpoint:  Playwright protocol for Chromium (`browserType.connect`), CDP WebSocket for Lightpanda.
+ *  - cdpEndpoint: http://127.0.0.1:<port> for CDP clients (Puppeteer, connectOverCDP, MCP browser servers).
+ *                 Always set for Lightpanda; for Chromium only with `cdp: true`.
+ */
+export async function endpoint({ engine: e, profile, cdp = false, args = [], resolveFrom } = {}) {
+  const engine = engineOf({ engine: e });
+  if (engine === 'lightpanda') {
+    const { wsEndpoint, release } = await sharedBrowser({ engine });
+    return { wsEndpoint, cdpEndpoint: wsEndpoint.replace(/^ws/, 'http'), release };
+  }
+  const cdpPort = +(process.env.FASTER_E2E_CDP_PORT || 4579);
+  const options = withProfile({ args: [...args, ...(cdp ? ['--remote-debugging-port=' + cdpPort] : [])] }, profileOf({ profile }));
+  const core = resolvePlaywrightCore([...(resolveFrom ? [toDir(resolveFrom)] : []), process.cwd()]);
+  const { wsEndpoint, release } = await sharedBrowser({ engine, version: core.version, pwCorePath: core.dir, launchOptions: shareable(options) });
+  return { wsEndpoint, cdpEndpoint: cdp ? 'http://127.0.0.1:' + cdpPort : null, release };
+}
+
 /** Runs `fn` while holding one machine-wide slot: `await withSlot(() => playTheGame(page))`. */
 export async function withSlot(fn, who = path.basename(process.cwd())) {
   const release = await acquireSlot(who);

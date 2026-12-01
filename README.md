@@ -41,6 +41,33 @@ npm i -D github:bachdx2812/faster-e2e
 
 Requires `@playwright/test` 1.40+ in your project. CI runs the tests on Linux and macOS with Node 20, 22 and 24; Windows is untested. TypeScript types are included.
 
+## Use it from any agent, in any language
+
+Pick the first row that fits. The first four need no code changes.
+
+| You run | Do this |
+|---|---|
+| Any test command (pytest, Cypress, Puppeteer, a shell script) | `npx faster-e2e run -- <command>` |
+| Playwright Test | `npx faster-e2e run --browser -- npx playwright test` |
+| Playwright Test on a canvas or WebGL game | `npx faster-e2e run --browser --profile game -- npx playwright test` |
+| A tool that speaks CDP (Puppeteer, `connectOverCDP`, an MCP browser server) | `npx faster-e2e endpoint --cdp`, then point the tool at the printed `cdpEndpoint` |
+| JavaScript you are willing to edit | `fast()` or `launch()`, see [Usage](#usage) |
+| Anything else | The broker's HTTP protocol, see [Protocol](#protocol) |
+
+To tell your agents about it, append the ready-made instructions to whatever file they read:
+
+```bash
+npx faster-e2e guide >> AGENTS.md
+```
+
+How the CLI modes differ from the JavaScript wrapper:
+
+- `run` holds one slot for the whole command, however many tests it runs. `fast()` queues each test separately, which shares the machine more fairly.
+- `run --browser` sets `PW_TEST_CONNECT_WS_ENDPOINT`, which Playwright Test reads by itself. Playwright then ignores `launchOptions` from your config, so use `--profile` for GPU rendering. Run it from the project directory, so the shared browser matches the project's Playwright version.
+- `endpoint` prints `{"wsEndpoint": ..., "cdpEndpoint": ...}` and keeps the browser alive until you kill it. `wsEndpoint` is for `browserType.connect()`; `cdpEndpoint` is for CDP clients.
+- A CDP client that does not create its own browser context shares the default one (tabs, cookies) with every other agent on that endpoint. Playwright's `connectOverCDP(...).newContext()` is isolated.
+- The CDP port (4579, `FASTER_E2E_CDP_PORT`) is open to any process on the machine. Chromium refuses WebSocket connections from web pages, but only use `--cdp` on a machine you trust.
+
 ## Usage
 
 Wrap Playwright's `test` once:
@@ -111,6 +138,7 @@ The third argument takes `profile` and, if Playwright is not installed in the cu
 | `FASTER_E2E_SHARED` | on | `0` = each worker launches its own browser |
 | `FASTER_E2E_QUEUE` | on (off with Lightpanda) | `0` = disable the queue, `1` = force it on |
 | `FASTER_E2E_LP_PORT` | `4578` | Local port Lightpanda listens on |
+| `FASTER_E2E_CDP_PORT` | `4579` | Local CDP port of the shared Chromium (only with `--cdp`) |
 | `FASTER_E2E_HOME` | `~/.faster-e2e` | Directory holding the broker socket |
 | `FASTER_E2E_IDLE_MS` | `600000` | Idle time before the broker shuts itself down |
 | `FASTER_E2E_BROWSER_GRACE_MS` | `30000` | How long an unused shared browser is kept before it is closed |
@@ -118,12 +146,33 @@ The third argument takes `profile` and, if Playwright is not installed in the cu
 ### CLI
 
 ```bash
-npx faster-e2e status          # slots, running, queued
-npx faster-e2e stop            # stop the broker and shared browsers
-npx faster-e2e run -- <cmd>    # hold one slot while any command runs
+npx faster-e2e run [--browser] [--no-slot] -- <cmd>   # queue any command; optionally give it the shared browser
+npx faster-e2e endpoint [--cdp]                       # print a shared browser's endpoint, hold it until killed
+npx faster-e2e status [--json]                        # slots, running, queued, shared browsers
+npx faster-e2e stop                                   # stop the broker and shared browsers
+npx faster-e2e guide                                  # instructions to paste into AGENTS.md / CLAUDE.md
 ```
 
-`run` is useful for putting other heavy steps (builds, type checks) behind the same queue.
+`run`, `endpoint` take `--profile service|game`, `--engine chromium|lightpanda` and `--cdp`. `run` is also useful for putting other heavy steps (builds, type checks) behind the same queue; it returns the command's exit code.
+
+### Protocol
+
+The broker speaks plain HTTP on a Unix socket (`~/.faster-e2e/broker.sock`), so any language can use it. A slot or a hold lasts exactly as long as the request stays open.
+
+```bash
+SOCK=~/.faster-e2e/broker.sock
+npx faster-e2e start                                   # the broker must be running
+curl -s  --unix-socket $SOCK http://x/status           # JSON status
+curl -sN --unix-socket $SOCK "http://x/slot?who=me"    # prints "wait", then "go" when a slot is yours; close to release
+```
+
+| Request | Meaning |
+|---|---|
+| `GET /status` | `{ slots, active, queued, waiting, browsers, ... }` |
+| `GET /slot?who=<label>` | Streams `wait`, then `go` once a slot is granted. The slot is released when the connection closes. |
+| `GET /browser?engine=&version=&pw=&opts=` | Starts or finds a shared browser; returns `{ wsEndpoint, key }`. `pw` is the absolute path of the project's `playwright-core`, `opts` its JSON launch options. |
+| `GET /hold?key=<key>` | Keeps that browser alive while the connection is open. |
+| `GET /stop` | Shuts the broker and its browsers down. |
 
 ## Lightpanda engine
 

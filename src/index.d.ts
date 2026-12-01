@@ -36,6 +36,15 @@ export function launch(
   extra?: { engine?: 'chromium' | 'lightpanda'; profile?: 'service' | 'game'; /** Directory, file path or import.meta.url of the project that has Playwright installed. Default: cwd. */ resolveFrom?: string | URL },
 ): Promise<Browser>;
 
+/**
+ * Finds (or starts) the shared browser and holds it until `release()` is called.
+ * `wsEndpoint` speaks the Playwright protocol (Chromium) or CDP (Lightpanda);
+ * `cdpEndpoint` is set for Lightpanda, and for Chromium when `cdp: true`.
+ */
+export function endpoint(options?: {
+  engine?: 'chromium' | 'lightpanda'; profile?: 'service' | 'game'; cdp?: boolean; args?: string[]; resolveFrom?: string | URL;
+}): Promise<{ wsEndpoint: string; cdpEndpoint: string | null; release: () => void }>;
+
 /** Runs `fn` while holding one machine-wide slot. */
 export function withSlot<T>(fn: () => T | Promise<T>, who?: string): Promise<T>;
 

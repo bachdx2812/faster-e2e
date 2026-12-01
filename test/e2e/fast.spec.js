@@ -1,0 +1,57 @@
+import { test as base, expect, chromium } from '@playwright/test';
+import { fast, launch, withSlot, status } from '../../src/index.js';
+
+const page1 = 'data:text/html,<h1>ok</h1><canvas></canvas>';
+const service = fast(base);
+const game = fast(base, { profile: 'game' });
+const unqueued = fast(base, { queue: false });
+
+service('service profile: shared browser, queued', async ({ page, browser }) => {
+  await page.goto(page1);
+  await expect(page.locator('h1')).toHaveText('ok');
+  const s = await status();
+  expect(s.active).toBeGreaterThanOrEqual(1);                 // this test holds a slot
+  expect(s.active).toBeLessThanOrEqual(s.slots);
+  expect(s.browsers.find(b => b.key.endsWith(' {}'))?.holders).toBeGreaterThanOrEqual(1);
+  expect(browser.isConnected()).toBe(true);
+});
+
+for (let i = 0; i < 6; i++) service(`never more than SLOTS tests at once (${i})`, async ({ page }) => {
+  await page.goto(page1);
+  await page.waitForTimeout(300);
+  const s = await status();
+  expect(s.active).toBeLessThanOrEqual(2);
+});
+
+game('game profile: a shared browser launched with GPU flags', async ({ page }) => {
+  await page.goto(page1);
+  const s = await status();
+  expect(s.browsers.some(b => b.key.includes('--use-angle=default') && b.holders >= 1)).toBe(true);
+  expect(await page.evaluate(() => !!document.querySelector('canvas').getContext('2d'))).toBe(true);
+});
+
+unqueued('queue: false takes no slot', async ({ page }) => {
+  await page.goto(page1);
+  expect((await status()).waiting).not.toContain('unqueued');
+  await expect(page.locator('h1')).toBeVisible();
+});
+
+base('launch(): shared when options allow, private otherwise', async () => {
+  const shared = await launch(chromium, { headless: true, args: ['--lang=vi'] }, { resolveFrom: import.meta.url });
+  const key = b => b.key.includes('--lang=vi');
+  expect((await status()).browsers.find(key)?.holders).toBe(1);
+  const p = await (await shared.newContext()).newPage();
+  await p.goto(page1);
+  expect(await withSlot(() => p.textContent('h1'))).toBe('ok');
+  const before = (await status()).browsers.length;
+  const priv = await launch(chromium, { headless: true, env: { ...process.env } }, { resolveFrom: import.meta.url });
+  expect((await status()).browsers.length).toBe(before);     // no new shared server
+  await priv.close(); await shared.close();
+  await expect.poll(async () => (await status()).browsers.find(key)?.holders ?? 0).toBe(0);
+});
+
+base('rejects unknown engine and profile', () => {
+  expect(() => fast(base, { engine: 'firefox' })).toThrow(/unknown engine/);
+  expect(() => fast(base, { profile: 'fps' })).toThrow(/unknown profile/);
+  expect(() => fast(base, { profile: 'game', engine: 'lightpanda' })).toThrow(/does not render/);
+});

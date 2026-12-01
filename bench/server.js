@@ -1,4 +1,4 @@
-// App mẫu: login + danh sách todo (SPA vanilla JS + API JSON)
+// Sample app: login + todo list (vanilla JS SPA + JSON API)
 import http from 'node:http';
 const sessions = new Map();
 const html = `<!doctype html><html><head><meta charset="utf-8"><title>Bench</title>

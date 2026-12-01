@@ -1,4 +1,4 @@
-// Agent không dùng trình duyệt: chạy SPA thật trong happy-dom (DOM + JS trong tiến trình Node), gọi API thật qua HTTP
+// Browserless agent: runs the real SPA in happy-dom (DOM + JS inside the Node process) against the real HTTP API
 import { Browser } from 'happy-dom';
 const { BASE, TESTS = '5' } = process.env;
 const t0 = performance.now();

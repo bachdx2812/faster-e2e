@@ -3,7 +3,7 @@ const BASE = 'http://127.0.0.1:4599'; const WS = 'ws://127.0.0.1:4598/e2e';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const start = (file, env = {}) => { const p = spawn('node', [file], { env: { ...process.env, ...env }, cwd: import.meta.dirname }); return p; };
 const waitLine = p => new Promise(r => p.stdout.once('data', d => r(String(d).trim())));
-function sample(agentPids) { // RSS (MB) + CPU giây của tiến trình trình duyệt và tiến trình node của agent
+function sample(agentPids) { // RSS (MB) and CPU seconds of browser processes and the agents' node processes
   const out = execSync('ps -axo pid=,rss=,time=,command=', { maxBuffer: 1 << 26 }).toString().split('\n');
   let rss = 0; const cpu = {}; let n = 0;
   for (const l of out) { const m = l.trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/); if (!m) continue;
@@ -14,7 +14,7 @@ function sample(agentPids) { // RSS (MB) + CPU giây của tiến trình trình 
 async function run(mode, agents, tests) {
   let bs; if (mode === 'shared') { bs = start('browser-server.js'); await waitLine(bs); }
   if (mode === 'lp') { bs = spawn(process.env.HOME + '/.cache/lightpanda-node/lightpanda', ['serve', '--host', '127.0.0.1', '--port', '9333', '--cdp-max-connections', '64'], { stdio: 'ignore' }); await sleep(700); }
-  const base0 = sample(new Set()); // CPU nền của browser server trước khi đo
+  const base0 = sample(new Set()); // CPU the browser server had used before the measurement
   const t0 = performance.now(); const procs = []; const results = [];
   for (let i = 0; i < agents; i++) { const p = start(mode === 'dom' ? 'agent-dom.js' : 'agent.js', { MODE: mode, WS, BASE, TESTS: String(tests) }); procs.push(p);
     let o = ''; p.stdout.on('data', d => o += d); p.stderr.on('data', d => o += d);
@@ -32,7 +32,7 @@ async function run(mode, agents, tests) {
 }
 const app = start('server.js'); await waitLine(app);
 const rows = [];
-if (!process.env.MODES) await run('shell', 1, 2); // làm nóng cache đĩa
+if (!process.env.MODES) await run('shell', 1, 2); // warm the disk cache
 const MODES = (process.env.MODES || 'chrome,shell,shared,dom').split(','); const OUT = process.env.OUT || 'results.json';
 for (const agents of [1, 4, 8, 16]) for (const mode of MODES) { const r = await run(mode, agents, 6); rows.push(r); console.error(JSON.stringify(r)); await sleep(1500); }
 app.kill(); console.table(rows.map(({ err, ...r }) => r));

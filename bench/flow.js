@@ -1,4 +1,4 @@
-// Cùng một kịch bản e2e, dùng cho mọi chế độ trình duyệt
+// The same e2e scenario, used by every browser mode
 export async function runFlow(page, base) {
   await page.goto(base);
   await page.fill('#user', 'agent'); await page.fill('#pass', 'secret');

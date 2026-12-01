@@ -214,6 +214,7 @@ The broker is a small HTTP server on a Unix socket in `~/.faster-e2e` (a named p
 
 ```bash
 npm test                      # broker and queue tests (no browser needed)
+npm run test:e2e              # the Playwright wrapper against a real Chromium
 node bench/bench2.js          # 16-agent benchmark, Chromium
 node bench/heavy.js           # render-heavy page; --dir <built app> to use your own
 LP=1 node bench/bench2.js     # same, with Lightpanda

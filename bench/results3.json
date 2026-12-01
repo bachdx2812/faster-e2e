@@ -26,7 +26,7 @@
   "max_queue_wait_s": 0
  },
  {
-  "label": "headless shell, không hàng đợi",
+  "label": "headless shell, no queue",
   "agents": 16,
   "tests_ok": 96,
   "failed_agents": 0,
@@ -39,7 +39,7 @@
   "max_queue_wait_s": 0
  },
  {
-  "label": "hàng đợi 5 slot + browser chung",
+  "label": "queue (5 slots) + shared browser",
   "agents": 16,
   "tests_ok": 96,
   "failed_agents": 0,
@@ -52,7 +52,7 @@
   "max_queue_wait_s": 1.4
  },
  {
-  "label": "Lightpanda, không hàng đợi",
+  "label": "Lightpanda, no queue",
   "agents": 16,
   "tests_ok": 96,
   "failed_agents": 0,
@@ -65,7 +65,7 @@
   "max_queue_wait_s": 0
  },
  {
-  "label": "Lightpanda + hàng đợi 5 slot",
+  "label": "Lightpanda + queue (5 slots)",
   "agents": 16,
   "tests_ok": 96,
   "failed_agents": 0,
@@ -78,7 +78,7 @@
   "max_queue_wait_s": 1.1
  },
  {
-  "label": "Lightpanda + hàng đợi 10 slot",
+  "label": "Lightpanda + queue (10 slots)",
   "agents": 16,
   "tests_ok": 96,
   "failed_agents": 0,

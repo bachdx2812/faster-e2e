@@ -1,4 +1,4 @@
-// Một "agent": chạy TESTS bài test. MODE=shell|chrome (tự mở trình duyệt) | shared (nối vào browser server dùng chung)
+// One "agent": runs TESTS tests. MODE=shell|chrome (launches its own browser) | shared (connects to a shared browser server) | lp (Lightpanda)
 import { chromium } from 'playwright';
 import { runFlow } from './flow.js';
 const { MODE, WS, BASE, TESTS = '5' } = process.env;

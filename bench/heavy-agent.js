@@ -2,10 +2,10 @@
 // MODE=private (chromium.launch per agent) | shared (faster-e2e launch()); QUEUE=1 wraps each run in a slot.
 import { chromium } from 'playwright';
 import { launch, withSlot } from '../src/index.js';
-const { MODE = 'private', QUEUE, BASE, READY, RUNS = '3', MEASURE_MS = '3000', ARGS } = process.env;
+const { MODE = 'private', QUEUE, PROFILE, BASE, READY, RUNS = '3', MEASURE_MS = '3000', ARGS } = process.env;
 const options = { headless: true, ...(ARGS ? { args: ARGS.split(' ') } : {}) };
 const t0 = performance.now();
-const browser = MODE === 'shared' ? await launch(chromium, options, { resolveFrom: import.meta.url }) : await chromium.launch(options);
+const browser = MODE === 'shared' ? await launch(chromium, options, { resolveFrom: import.meta.url, profile: PROFILE }) : await chromium.launch(options);
 const startup = performance.now() - t0;
 const fps = [], boot = [];
 const once = async () => {

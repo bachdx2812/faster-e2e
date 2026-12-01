@@ -7,7 +7,12 @@ export interface FastOptions {
   shared?: boolean;
   /** Browser engine. Default: 'chromium'. */
   engine?: 'chromium' | 'lightpanda';
+  /** 'service' (default) for DOM-driven web apps, 'game' for render-heavy pages (canvas, WebGL): renders on the GPU. */
+  profile?: 'service' | 'game';
 }
+
+/** Chromium flags the 'game' profile adds. */
+export const gameArgs: string[];
 
 /** Wraps Playwright's `test` with the machine-wide queue and the shared browser. */
 export function fast<T extends TestType<any, any>>(base: T, options?: FastOptions): T;
@@ -28,7 +33,7 @@ export const fastUse: {
 export function launch(
   chromium: BrowserType,
   options?: LaunchOptions,
-  extra?: { engine?: 'chromium' | 'lightpanda'; /** Directory, file path or import.meta.url of the project that has Playwright installed. Default: cwd. */ resolveFrom?: string | URL },
+  extra?: { engine?: 'chromium' | 'lightpanda'; profile?: 'service' | 'game'; /** Directory, file path or import.meta.url of the project that has Playwright installed. Default: cwd. */ resolveFrom?: string | URL },
 ): Promise<Browser>;
 
 /** Runs `fn` while holding one machine-wide slot. */

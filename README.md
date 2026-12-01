@@ -1,6 +1,6 @@
 # faster-e2e
 
-Make Playwright e2e tests cheap enough to run from many AI coding agents on one machine.
+Make Playwright e2e tests for web services and web games cheap enough to run from many AI coding agents on one machine.
 
 When several agents each run `playwright test` at the same time, every one of them launches its own browser. The machine lags, tests slow down several-fold, and timing-dependent tests start failing for reasons that have nothing to do with the code. `faster-e2e` is a small wrapper around Playwright's `test` that fixes this with three things:
 
@@ -9,6 +9,27 @@ When several agents each run `playwright test` at the same time, every one of th
 - **An optional Lightpanda engine.** [Lightpanda](https://lightpanda.io) is a headless browser that skips rendering. One env var switches a suite to it, with no test changes.
 
 A broker process starts automatically on first use and exits after 10 minutes of inactivity. There is nothing to run by hand.
+
+## Two profiles: web services and web games
+
+| | `service` (default) | `game` |
+|---|---|---|
+| For | DOM-driven web apps: forms, dashboards, CRUD | Render-heavy pages: canvas or WebGL games, animated charts |
+| What costs CPU | Many browsers and Node processes at once | Each page's renderer; headless Chromium draws on the CPU by default and pins a core per page |
+| What it does | Shared browser + queue | Same, plus rendering on the real GPU (`--use-angle=default`) |
+| Lightpanda | Optional, for the fast inner loop | Not possible: Lightpanda does not render |
+
+```js
+export const test = fast(base);                       // web service
+export const test = fast(base, { profile: 'game' });  // web game
+```
+
+or set `FASTER_E2E_PROFILE=game`. On a real 2D canvas game with 8 agents at once, the `game` profile used about 9x less CPU than the default setup and held 60 fps where the default dropped to 47 (numbers [below](#render-heavy-pages)).
+
+Two things worth knowing for games:
+
+- GPU rendering without the queue is not enough. Unqueued, 8 agents on the GPU averaged 60 fps but individual runs stalled to 1 fps. The `game` profile always queues.
+- GPU and software rendering do not produce identical pixels. If you compare screenshots against baselines, record the baselines with the same profile.
 
 ## Install
 
@@ -64,7 +85,7 @@ await withSlot(async () => {            // optional: hold a machine-wide slot fo
 await browser.close();                  // disconnects; the shared browser stays up for other agents
 ```
 
-If Playwright is not installed in the current working directory, pass where it is: `launch(chromium, options, { resolveFrom: import.meta.url })`.
+The third argument takes `profile` and, if Playwright is not installed in the current working directory, where it is: `launch(chromium, options, { profile: 'game', resolveFrom: import.meta.url })`.
 
 ### Options
 
@@ -75,12 +96,14 @@ If Playwright is not installed in the current working directory, pass where it i
 | `queue` | `true` (`false` with Lightpanda) | Wait for a machine-wide slot before each test |
 | `shared` | `true` | Connect to the shared browser server instead of launching a browser per worker |
 | `engine` | `'chromium'` | `'lightpanda'` to use Lightpanda |
+| `profile` | `'service'` | `'game'` for render-heavy pages |
 
 ### Environment variables
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `FASTER_E2E_SLOTS` | CPU cores / 2 | Concurrent tests allowed (read when the broker starts) |
+| `FASTER_E2E_PROFILE` | `service` | `game` for render-heavy pages |
 | `FASTER_E2E_ENGINE` | `chromium` | `lightpanda` to use Lightpanda |
 | `FASTER_E2E_LIGHTPANDA` | `~/.cache/lightpanda-node/lightpanda` | Path to the Lightpanda binary |
 | `FASTER_E2E_SHARED` | on | `0` = each worker launches its own browser |
@@ -144,7 +167,27 @@ Apple M5, 10 cores, 24 GB, Playwright 1.65, Lightpanda 1.1.0-nightly. Each agent
 | 16 agents, Lightpanda, no queue | 5.8 s | 28 s | 6.2 GB | 281 ms | 536 ms |
 | 16 agents, Lightpanda + queue (5) | 11.9 s | 31 s | 6.4 GB | 294 ms | 665 ms |
 
-What the numbers say:
+### Render-heavy pages
+
+8 agents, each loading a real 2D canvas game build at 1920x1080 three times and playing it for 3 seconds, driven through the Playwright library (`node bench/heavy.js --dir <build> --sweep`). Frames per second is what the page itself saw; a healthy run is 60.
+
+| Setup | Wall time | CPU | Peak RAM | Median fps | Worst fps |
+|---|---|---|---|---|---|
+| Private browser each, default rendering | 25.4 s | 111 s | 4.8 GB | 52.6 | 47.2 |
+| Shared browser, no queue | 14.0 s | 23 s | 3.7 GB | 19.5 | 13.8 |
+| Private + GPU, no queue | 17.8 s | 23 s | 3.7 GB | 60.0 | 1.2 |
+| Private, default rendering + queue (4 slots) | 27.0 s | 44 s | 3.7 GB | 60.1 | 59.8 |
+| Shared + GPU + queue (4 slots) | 27.6 s | 13 s | 2.0 GB | 59.9 | 59.8 |
+| Shared + GPU + queue (6 slots) — the `game` profile | 22.7 s | 11 s | 2.3 GB | 60.0 | 59.7 |
+| Private + GPU + queue (6 slots) | 18.4 s | 15 s | 3.6 GB | 60.0 | 59.7 |
+
+A single agent used 3.6 s of CPU with default rendering and 1.2 s on the GPU. Another unrelated browser session was running on the machine during these runs, so absolute numbers are slightly pessimistic.
+
+- A shared browser without the queue is the worst option for a game: every page competes inside one browser and the frame rate collapses. (Its low CPU figure is only because it rendered a third of the frames.)
+- The queue alone restores 60 fps. The GPU alone cuts CPU about 5x but stalls unpredictably. Together they give stable frames at about a ninth of the CPU.
+- `shared: false` with the `game` profile is faster in wall time (18.4 s vs 22.7 s) at the cost of about 60% more RAM.
+
+What the numbers say (web services):
 
 - Dropping full Chrome for the headless shell is the largest single win.
 - The queue does not make the total run faster; with 5 slots it is 13–26% slower. What it buys is stable per-test timing (slowest test 549 ms instead of 1769 ms) and a machine that stays responsive.
@@ -158,6 +201,7 @@ What the numbers say:
 - The shared browser applies to Chromium only. Other browsers launch normally. Each Playwright version and each distinct set of launch options gets its own browser server, since client and server versions must match. A shared browser nobody is connected to is closed after 30 seconds.
 - A shared browser means agents share one browser process. If your tests measure frame rate or CPU of the page itself, other agents' pages in the same browser can skew that; use `shared: false` (or `FASTER_E2E_SHARED=0`) and rely on the queue.
 - The queue only governs browser tests. Dev servers, builds and type checks from other agents still compete for CPU unless you wrap them in `faster-e2e run --`.
+- Every test wrapped by `fast()` takes a slot, including tests that never open a page. Import Playwright's plain `test` in API-only spec files.
 - Only the test body is queued. Browser work in `beforeAll` hooks or worker-scoped fixtures runs outside a slot.
 - If the shared browser crashes, every test connected to it fails at once. Playwright then starts fresh workers, which get a new browser.
 - Agents must share the same home directory to share one broker. Agents in separate containers or with different `HOME`s each get their own queue.

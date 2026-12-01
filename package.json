@@ -1,17 +1,20 @@
 {
   "name": "faster-e2e",
   "version": "0.1.0",
-  "description": "Machine-wide test queue, shared browser server and optional Lightpanda engine for Playwright e2e suites run by many AI coding agents at once",
+  "description": "Fast, light Playwright e2e for web services and web games when many AI coding agents share one machine: machine-wide queue, shared browser, GPU profile for games, optional Lightpanda",
   "main": "src/index.js",
   "keywords": [
-    "playwright",
-    "e2e",
-    "testing",
     "ai-agents",
+    "canvas",
     "coding-agents",
-    "lightpanda",
+    "e2e",
     "headless-browser",
-    "test-queue"
+    "lightpanda",
+    "playwright",
+    "test-queue",
+    "testing",
+    "web-games",
+    "webgl"
   ],
   "author": "bachdx2812",
   "license": "MIT",

@@ -46,6 +46,18 @@ async function connectShared(browserType, { engine, launchOptions, resolveFrom, 
   } catch (e) { release(); throw e; }
 }
 
+// Profiles. 'service' (default): DOM-driven web apps. 'game': render-heavy pages (canvas/WebGL games, charts).
+// Headless Chromium rasterises on the CPU (SwiftShader) by default, which pins a core per page; the game
+// profile switches to the real GPU, and always queues, because unqueued GPU pages stall each other.
+export const gameArgs = ['--use-angle=default', '--enable-webgl'];
+const profileOf = opts => {
+  const profile = opts.profile || process.env.FASTER_E2E_PROFILE || 'service';
+  if (profile !== 'service' && profile !== 'game') throw new Error(`faster-e2e: unknown profile "${profile}" (use "service" or "game")`);
+  return profile;
+};
+const withProfile = (options, profile) => profile !== 'game' || options.headless === false ? options
+  : { ...options, args: [...gameArgs.filter(a => !(options.args || []).some(b => b.split('=')[0] === a.split('=')[0])), ...(options.args || [])] };
+
 const engineOf = opts => {
   const engine = opts.engine || process.env.FASTER_E2E_ENGINE || 'chromium';
   if (engine !== 'chromium' && engine !== 'lightpanda') throw new Error(`faster-e2e: unknown engine "${engine}" (use "chromium" or "lightpanda")`);
@@ -59,8 +71,9 @@ const toDir = from => { const p = String(from).startsWith('file:') ? fileURLToPa
  * Connects to the shared browser when the options allow it, otherwise launches a private one.
  * `resolveFrom` (a directory, file path or import.meta.url; default: cwd) says where the project's Playwright is installed.
  */
-export async function launch(chromium, options = {}, { engine: e, resolveFrom } = {}) {
+export async function launch(chromium, options = {}, { engine: e, profile, resolveFrom } = {}) {
   const engine = engineOf({ engine: e });
+  options = withProfile(options, profileOf({ profile }));
   const launchOptions = shareable(options);
   if (process.env.FASTER_E2E_SHARED === '0' || (!launchOptions && engine !== 'lightpanda')) return chromium.launch(options);
   return connectShared(chromium, { engine, launchOptions, slowMo: options.slowMo, timeout: options.timeout,
@@ -80,9 +93,11 @@ export async function withSlot(fn, who = path.basename(process.cwd())) {
  * - queue:  each test waits for a machine-wide slot first. The wait does not count against the test timeout.
  * - shared: Chromium workers connect to one shared headless shell instead of launching their own.
  * - engine: 'chromium' (default) or 'lightpanda' (also FASTER_E2E_ENGINE).
+ * - profile: 'service' (default) or 'game' for render-heavy pages (also FASTER_E2E_PROFILE).
  */
 export function fast(base, opts = {}) {
-  const engine = engineOf(opts);
+  const engine = engineOf(opts), profile = profileOf(opts);
+  if (profile === 'game' && engine === 'lightpanda') throw new Error('faster-e2e: Lightpanda does not render, so it cannot run the "game" profile');
   const shared = opts.shared ?? process.env.FASTER_E2E_SHARED !== '0';
   // The queue is off by default with Lightpanda: measured, it only made runs slower.
   const queue = opts.queue ?? (process.env.FASTER_E2E_QUEUE ? process.env.FASTER_E2E_QUEUE !== '0' : engine !== 'lightpanda');
@@ -94,7 +109,7 @@ export function fast(base, opts = {}) {
   }, { auto: true, timeout: 30 * 60_000 }]; // own timeout => queue time is not charged to the test
 
   if (shared || engine === 'lightpanda') fixtures.browser = [async ({ playwright, browserName, headless, channel, launchOptions }, use, workerInfo) => {
-    const options = { ...launchOptions, headless, ...(channel ? { channel } : {}) };
+    const options = withProfile({ ...launchOptions, headless, ...(channel ? { channel } : {}) }, profile);
     const launchShared = shareable(options);
     // Non-Chromium browsers, and projects whose launch settings a shared server cannot honour
     // (headless: false, proxy, env, ...), get a private browser, exactly as without faster-e2e.

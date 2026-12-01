@@ -58,6 +58,20 @@ async function run(label, agents, env) {
 }
 const GPU = '--use-angle=default --enable-webgl --enable-gpu-rasterization';
 const rows = [];
+if (process.argv.includes('--sweep')) { // which slot count and which flags suit a render-heavy page?
+  const n = Math.max(...AGENTS);
+  for (const [label, env] of [
+    ['1 agent, no flags', { MODE: 'private' }, 1],
+    ['1 agent, --use-angle=default --enable-webgl', { MODE: 'private', ARGS: '--use-angle=default --enable-webgl' }, 1],
+    ['1 agent, --enable-gpu-rasterization', { MODE: 'private', ARGS: '--enable-gpu-rasterization' }, 1],
+    ['1 agent, all GPU flags', { MODE: 'private', ARGS: GPU }, 1],
+    ...[2, 3, 4, 6].flatMap(k => [
+      [`private + GPU + queue (${k} slots)`, { MODE: 'private', QUEUE: '1', ARGS: GPU, FASTER_E2E_SLOTS: String(k) }, n],
+      [`shared + GPU + queue (${k} slots)`, { MODE: 'shared', QUEUE: '1', ARGS: GPU, FASTER_E2E_SLOTS: String(k) }, n],
+    ]),
+    ['private, no flags + queue (4 slots)', { MODE: 'private', QUEUE: '1', FASTER_E2E_SLOTS: '4' }, n],
+  ]) { const r = await run(label, env.MODE && label.startsWith('1 agent') ? 1 : n, env); rows.push(r); console.error(JSON.stringify(r)); await sleep(1500); }
+} else
 for (const n of AGENTS) for (const [label, env] of [
   ['private browser each', { MODE: 'private' }],
   ['shared browser', { MODE: 'shared' }],

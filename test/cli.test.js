@@ -8,7 +8,11 @@ import { fileURLToPath } from 'node:url';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fe2e-cli-'));
 const bin = fileURLToPath(new URL('../bin/faster-e2e.js', import.meta.url));
-const cli = (...args) => spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8', env: { ...process.env, FASTER_E2E_HOME: home, FASTER_E2E_SLOTS: '3', FASTER_E2E_SOCKET: '' } });
+const cli = (...args) => {
+  const r = spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8', timeout: 20_000, env: { ...process.env, FASTER_E2E_HOME: home, FASTER_E2E_SLOTS: '3', FASTER_E2E_SOCKET: '' } });
+  if (r.error) throw new Error(`faster-e2e ${args.join(' ')} did not finish: ${r.error.message}\nstdout: ${r.stdout}\nstderr: ${r.stderr}`);
+  return r;
+};
 after(() => { cli('stop'); fs.rmSync(home, { recursive: true, force: true }); });
 
 test('status --json is machine readable, before and after the broker starts', () => {

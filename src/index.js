@@ -119,7 +119,7 @@ export function fast(base, opts = {}) {
   const engine = engineOf(opts), profile = profileOf(opts);
   if (profile === 'game' && engine === 'lightpanda') throw new Error('faster-e2e: Lightpanda does not render, so it cannot run the "game" profile');
   const shared = opts.shared ?? process.env.FASTER_E2E_SHARED !== '0';
-  // The queue is off by default with Lightpanda: measured, it only made runs slower.
+  // The queue is off by default with Lightpanda: measured, it made no difference to it.
   const queue = opts.queue ?? (process.env.FASTER_E2E_QUEUE ? process.env.FASTER_E2E_QUEUE !== '0' : engine !== 'lightpanda');
   const fixtures = {};
 

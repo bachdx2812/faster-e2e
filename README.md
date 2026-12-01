@@ -39,7 +39,7 @@ If the project's tests already import `test` from a fixtures file that calls `fa
 ### Pick the profile
 
 - **`service`** (default): pages built from DOM elements, such as forms, tables and dashboards.
-- **`game`**: the page draws on a `<canvas>` or uses WebGL, or animates continuously. Headless Chromium draws on the CPU by default and one such page can use a whole core; `--profile game` draws on the GPU instead (measured: about 3x less CPU for one page, about 9x less with 8 agents).
+- **`game`**: the page draws on a `<canvas>` or uses WebGL, or animates continuously. Headless Chromium draws on the CPU by default and one such page can use a whole core; `--profile game` draws on the GPU instead (measured: about 3x less CPU for one page, about 7x less with 8 agents).
 - If screenshots are compared against stored baselines, keep the profile the baselines were recorded with. GPU and CPU rendering differ by a few pixels.
 - **Lightpanda** (`--engine lightpanda`, or `FASTER_E2E_ENGINE=lightpanda`) is about 4x faster per test for DOM pages. It does not render, so no real screenshots, no canvas, and one browser context per connection. Use it only to iterate quickly, and re-run on Chromium before you report the work as done.
 
@@ -52,7 +52,7 @@ If the project's tests already import `test` from a fixtures file that calls `fa
 
 ### Do not
 
-- Do not launch a headed browser or full Chrome (`headless: false`, `channel: 'chrome'`) for automated checks. Full Chrome used about twice the CPU of the headless shell.
+- Do not launch a headed browser or full Chrome (`headless: false`, `channel: 'chrome'`) for automated checks. Full Chrome took twice as long and used 1.6x the CPU of the headless shell.
 - Do not verify a change by clicking through the app step by step with a browser tool. Write a scripted test and run it: a script takes milliseconds per step, a model-driven click takes seconds.
 - Do not run `faster-e2e stop`, kill browser processes you did not start, or change `FASTER_E2E_SLOTS` while `status` shows other work (`active`, `queued` or `holds` above zero). They belong to other agents.
 - Do not share an output folder. If several agents work in one checkout, give each run its own Playwright `outputDir`, or use separate git worktrees; otherwise runs delete each other's results and fail.
@@ -112,7 +112,7 @@ export const test = fast(base);                       // web service
 export const test = fast(base, { profile: 'game' });  // web game
 ```
 
-or set `FASTER_E2E_PROFILE=game`. On a real 2D canvas game with 8 agents at once, the `game` profile used about 9x less CPU than the default setup and held 60 fps where the default dropped to 47 (numbers [below](#render-heavy-pages)).
+or set `FASTER_E2E_PROFILE=game`. On a real 2D canvas game with 8 agents at once, the `game` profile used about 7x less CPU than the default setup and held 60 fps where the default dropped to 35 (numbers [below](#render-heavy-pages)).
 
 Two things worth knowing for games:
 
@@ -152,7 +152,7 @@ export default defineConfig({ use: { ...fastUse } });
 
 Then import `test` from `./fixtures.js` in your spec files instead of from `@playwright/test`.
 
-Do not set `channel: 'chrome'` / `'chromium'` or `headless: false`. Full Chrome used about twice the CPU and wall time of the headless shell in the benchmarks below.
+Do not set `channel: 'chrome'` / `'chromium'` or `headless: false`. Full Chrome took twice the wall time and 1.6x the CPU of the headless shell in the benchmarks below.
 
 Launch settings are respected. Projects that set `launchOptions.args`, `channel`, `ignoreDefaultArgs` or `chromiumSandbox` share one browser per distinct combination. Settings a shared server cannot honour (`headless: false`, `proxy`, `env`, `executablePath`, ...) give that project a private browser, as without faster-e2e. The queue applies either way.
 
@@ -253,57 +253,57 @@ Visibility checks (`hidden`, `display:none`, `visibility:hidden`), clicking a co
 
 ## Benchmarks
 
-Apple M5, 10 cores, 24 GB, Playwright 1.65, Lightpanda 1.1.0-nightly. Each agent runs a real `playwright test` with 6 tests (log in, load 300 rows, add 3 items, toggle one) against a small local app. RAM is summed RSS, which double-counts shared pages and includes Playwright's own Node processes, so treat it as relative. These two tables were measured on the first release; the broker has since moved to a Unix socket, and a slot round trip costs about 0.2 ms per test.
+Apple M5, 10 cores, 24 GB, Playwright 1.65, Lightpanda 1.1.0-nightly, version 0.3.3 of this package, on an otherwise idle machine (each run records whether another session's browser was running; none was). Each agent runs a real `playwright test` with 6 tests (log in, load 300 rows, add 3 items, toggle one) against a small local app. RAM is summed RSS, which double-counts shared pages and includes Playwright's own Node processes, so treat it as relative.
 
 **16 agents, Chromium** (`node bench/bench2.js`):
 
 | Setup | Wall time | CPU | Peak RAM | Browser processes | Median test | Slowest test |
 |---|---|---|---|---|---|---|
-| 1 agent (baseline) | 2.2 s | 1.6 s | 0.7 GB | 4 | 229 ms | 247 ms |
-| Full Chrome, no queue | 24.8 s | 120 s | 13.9 GB | 144 | 1540 ms | 2728 ms |
-| Headless shell, no queue | 11.3 s | 62 s | 10.6 GB | 64 | 855 ms | 1769 ms |
-| Queue, 5 slots | 12.8 s | 53 s | 9.7 GB | 53 | 367 ms | 593 ms |
-| Queue, 5 slots + shared browser | 14.2 s | 56 s | 7.0 GB | 8 | 420 ms | 549 ms |
-| Queue, 8 slots + shared browser | 11.8 s | 54 s | 7.2 GB | 11 | 555 ms | 1118 ms |
+| 1 agent (baseline) | 2.2 s | 1.1 s | 0.7 GB | 4 | 212 ms | 246 ms |
+| Full Chrome, no queue | 13.3 s | 69 s | 14.0 GB | 144 | 775 ms | 1260 ms |
+| Headless shell, no queue | 6.5 s | 43 s | 10.9 GB | 63 | 513 ms | 844 ms |
+| Queue, 5 slots | 8.7 s | 37 s | 9.9 GB | 53 | 276 ms | 383 ms |
+| Queue, 5 slots + shared browser | 9.0 s | 35 s | 7.1 GB | 8 | 287 ms | 414 ms |
+| Queue, 8 slots | 7.6 s | 40 s | 10.3 GB | 56 | 351 ms | 542 ms |
+| Queue, 8 slots + shared browser | 7.4 s | 38 s | 7.5 GB | 11 | 360 ms | 491 ms |
 
-**Lightpanda** (`LP=1 node bench/bench2.js`, a separate run under different machine load, so compare within this table only):
+**Lightpanda** (`LP=1 node bench/bench2.js`, a separate run):
 
 | Setup | Wall time | CPU | Peak RAM | Median test | Slowest test |
 |---|---|---|---|---|---|
-| 1 agent, headless shell | 2.2 s | 1.6 s | 0.7 GB | 229 ms | 232 ms |
-| 1 agent, Lightpanda | 1.1 s | 0.9 s | 0.5 GB | 58 ms | 66 ms |
-| 16 agents, headless shell, no queue | 7.2 s | 40 s | 9.2 GB | 543 ms | 942 ms |
-| 16 agents, Chromium + queue (5) + shared browser | 9.1 s | 34 s | 7.0 GB | 292 ms | 385 ms |
-| 16 agents, Lightpanda, no queue | 5.8 s | 28 s | 6.2 GB | 281 ms | 536 ms |
-| 16 agents, Lightpanda + queue (5) | 11.9 s | 31 s | 6.4 GB | 294 ms | 665 ms |
-
-### Render-heavy pages
-
-8 agents, each loading a real 2D canvas game build at 1920x1080 three times and playing it for 3 seconds, driven through the Playwright library (`node bench/heavy.js --dir <build> --sweep`). Frames per second is what the page itself saw; a healthy run is 60.
-
-| Setup | Wall time | CPU | Peak RAM | Median fps | Worst fps |
-|---|---|---|---|---|---|
-| Private browser each, default rendering | 25.4 s | 111 s | 4.8 GB | 52.6 | 47.2 |
-| Shared browser, no queue | 14.0 s | 23 s | 3.7 GB | 19.5 | 13.8 |
-| Private + GPU, no queue | 17.8 s | 23 s | 3.7 GB | 60.0 | 1.2 |
-| Private, default rendering + queue (4 slots) | 27.0 s | 44 s | 3.7 GB | 60.1 | 59.8 |
-| Shared + GPU + queue (4 slots) | 27.6 s | 13 s | 2.0 GB | 59.9 | 59.8 |
-| Shared + GPU + queue (6 slots) | 22.7 s | 11 s | 2.3 GB | 60.0 | 59.7 |
-| Private + GPU + queue (6 slots) | 18.4 s | 15 s | 3.6 GB | 60.0 | 59.7 |
-
-The two "Shared + GPU + queue" rows are what the `game` profile does; its default slot count is half the CPU cores (5 on this machine, between the two measured rows). A single agent used 3.6 s of CPU with default rendering and 1.2 s on the GPU. Another unrelated browser session was running on the machine during these runs, so absolute numbers are slightly pessimistic.
-
-- A shared browser without the queue is the worst option for a game: every page competes inside one browser and the frame rate collapses. (Its low CPU figure is only because it rendered a third of the frames.)
-- The queue alone restores 60 fps. The GPU alone cuts CPU about 5x but stalls unpredictably. Together they give stable frames at about a ninth of the CPU.
-- `shared: false` with the `game` profile is faster in wall time (18.4 s vs 22.7 s) at the cost of about 60% more RAM.
+| 1 agent, headless shell | 2.0 s | 1.5 s | 0.7 GB | 213 ms | 228 ms |
+| 1 agent, Lightpanda | 1.1 s | 0.9 s | 0.5 GB | 54 ms | 82 ms |
+| 16 agents, headless shell, no queue | 7.1 s | 45 s | 10.9 GB | 587 ms | 985 ms |
+| 16 agents, Chromium + queue (5) + shared browser | 8.7 s | 34 s | 7.1 GB | 297 ms | 362 ms |
+| 16 agents, Lightpanda, no queue | 3.4 s | 25 s | 6.7 GB | 241 ms | 375 ms |
+| 16 agents, Lightpanda + queue (5) | 3.4 s | 25 s | 6.6 GB | 209 ms | 325 ms |
+| 16 agents, Lightpanda + queue (10) | 3.6 s | 27 s | 6.6 GB | 236 ms | 341 ms |
 
 What the numbers say (web services):
 
-- Dropping full Chrome for the headless shell is the largest single win.
-- The queue does not make the total run faster; with 5 slots it is 13–26% slower. What it buys is stable per-test timing (slowest test 549 ms instead of 1769 ms) and a machine that stays responsive.
-- The shared browser cuts RAM by about a third and browser processes from 64 to 8, but not CPU.
-- Lightpanda is about 4x faster per test for a single agent. With 16 agents the gain shrinks to about 20% wall time and 30% CPU. The queue makes Lightpanda slower, so it is off by default for that engine.
+- Dropping full Chrome for the headless shell is the largest single win: half the wall time, 40% less CPU.
+- The queue does not make the total run faster. With 5 slots the run takes about 35% longer, with 8 slots about 15% longer. What it buys is per-test timing close to a machine with one agent on it: with 5 slots the median test took 1.3x the single-agent time instead of 2.4x, and the slowest test 414 ms instead of 844 ms. That margin is what keeps timing-sensitive tests from failing under load.
+- The shared browser cuts RAM by about a third and browser processes from 63 to 8. CPU drops by about 20% with the queue and shared browser together.
+- Lightpanda is about 4x faster per test for a single agent, and with 16 agents it halves wall time and uses about 45% less CPU than the headless shell. The queue neither helps nor hurts it, so it is off by default for that engine.
 - The sample app is very light. Expect different ratios on a real app, and measure before relying on these.
+
+### Render-heavy pages
+
+8 agents, each loading a real 2D canvas game build at 1920x1080 three times and playing it for 3 seconds, driven through the Playwright library (`node bench/heavy.js --dir <build> --agents 8 --slots 5`). Frames per second is what the page itself saw; a healthy run is 60. Idle machine, default slot count (5).
+
+| Setup | Wall time | CPU | Peak RAM | Median fps | Worst fps |
+|---|---|---|---|---|---|
+| Private browser each, default rendering | 14.3 s | 102 s | 5.3 GB | 35.2 | 33.4 |
+| Shared browser, no queue | 14.1 s | 23 s | 4.3 GB | 11.9 | 10.9 |
+| Shared + queue (5 slots), default rendering | 22.7 s | 31 s | 3.2 GB | 19.9 | 16.2 |
+| Private + GPU, no queue | 13.9 s | 18 s | 4.2 GB | 60.0 | 56.3 |
+| Shared + GPU + queue (5 slots) | 22.9 s | 15 s | 2.3 GB | 59.9 | 59.7 |
+
+The last row is what the `game` profile does. A single agent used 3.8 s of CPU with default rendering and 1.4 s on the GPU.
+
+- A shared browser with default rendering is the worst option, with or without the queue: every page competes inside one browser's software renderer. Private browsers with default rendering did better but still fell to 35 fps, at seven times the CPU.
+- The GPU is what restores the frame rate and cuts CPU about 6x. On an idle machine it held up even without the queue; in an earlier run with another agent's browser active on the machine, the same setup stalled to 1.2 fps at its worst while the queued one stayed at 59.7.
+- The `game` profile (GPU, shared browser, queue) gives the steadiest frames at about a seventh of the CPU and under half the RAM of the default setup, and takes about 60% longer in wall time. `shared: false` with the `game` profile trades that back: faster, with more RAM.
 
 ## Caveats
 

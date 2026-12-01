@@ -17,7 +17,10 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.js"
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    }
   },
   "bin": {
     "faster-e2e": "bin/faster-e2e.js"
@@ -50,5 +53,9 @@
   ],
   "engines": {
     "node": ">=18.14"
+  },
+  "types": "src/index.d.ts",
+  "scripts": {
+    "test": "node --test test/"
   }
 }

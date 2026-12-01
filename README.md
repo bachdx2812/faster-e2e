@@ -16,7 +16,7 @@ A broker process starts automatically on first use and exits after 10 minutes of
 npm i -D github:bachdx2812/faster-e2e
 ```
 
-Requires Node 18.14+ and `@playwright/test` 1.40+ in your project.
+Requires `@playwright/test` 1.40+ in your project. Developed and tested on Node 26 on macOS; Linux should behave the same, Windows is untested. TypeScript types are included.
 
 ## Usage
 
@@ -43,7 +43,7 @@ export default defineConfig({ use: { ...fastUse } });
 
 Then import `test` from `./fixtures.js` in your spec files instead of from `@playwright/test`.
 
-Do not set `channel: 'chrome'` / `'chromium'` or `headless: false`. Full Chrome used about twice the CPU and wall time of the headless shell in the benchmarks below.
+Do not set `channel: 'chrome'` / `'chromium'` or `headless: false`. Full Chrome used about twice the CPU and wall time of the headless shell in the benchmarks below. A project that sets `channel`, `headless: false` or any `launchOptions` gets its own private browser instead of the shared one, because a shared server cannot honour per-project launch settings. It still uses the queue.
 
 ### Options
 
@@ -64,7 +64,8 @@ Do not set `channel: 'chrome'` / `'chromium'` or `headless: false`. Full Chrome 
 | `FASTER_E2E_LIGHTPANDA` | `~/.cache/lightpanda-node/lightpanda` | Path to the Lightpanda binary |
 | `FASTER_E2E_SHARED` | on | `0` = each worker launches its own browser |
 | `FASTER_E2E_QUEUE` | on (off with Lightpanda) | `0` = disable the queue, `1` = force it on |
-| `FASTER_E2E_PORT` | `4577` | Broker port (Lightpanda uses the next port) |
+| `FASTER_E2E_LP_PORT` | `4578` | Local port Lightpanda listens on |
+| `FASTER_E2E_HOME` | `~/.faster-e2e` | Directory holding the broker socket |
 | `FASTER_E2E_IDLE_MS` | `600000` | Idle time before the broker shuts itself down |
 
 ### CLI
@@ -134,11 +135,21 @@ What the numbers say:
 - Agents that share one checkout need separate Playwright `outputDir`s. Otherwise they delete each other's results directory and tests fail. Separate git worktrees avoid this.
 - The shared browser applies to Chromium only. Other browsers launch normally. Each Playwright version gets its own browser server, since client and server versions must match.
 - The queue only governs browser tests. Dev servers, builds and type checks from other agents still compete for CPU unless you wrap them in `faster-e2e run --`.
-- The broker listens on `127.0.0.1` only and has no authentication. It is meant for a developer machine, not a shared host.
+- Only the test body is queued. Browser work in `beforeAll` hooks or worker-scoped fixtures runs outside a slot.
+- If the shared browser crashes, every test connected to it fails at once. Playwright then starts fresh workers, which get a new browser.
+- Agents must share the same home directory to share one broker. Agents in separate containers or with different `HOME`s each get their own queue.
 
 ## How it works
 
-The broker is a small local HTTP server. A test asks for a slot by opening a request that stays open for the duration of the test; the slot is released when the connection closes, so a crashed or killed test can never leak one. For the shared browser, the broker launches a Playwright browser server using the calling project's own `playwright-core`, and workers connect to it over WebSocket.
+The broker is a small HTTP server on a Unix socket in `~/.faster-e2e` (a named pipe on Windows), so it is not reachable from web pages or other users. A test asks for a slot by opening a request that stays open for the duration of the test; the slot is released when the connection closes, so a crashed or killed test can never leak one. For the shared browser, the broker launches a Playwright browser server using the calling project's own `playwright-core`, and workers connect to it over WebSocket. Workers keep a connection to the broker open while they use a shared browser, so the broker never idles out mid-run.
+
+## Development
+
+```bash
+npm test                      # broker and queue tests (no browser needed)
+node bench/bench2.js          # 16-agent benchmark, Chromium
+LP=1 node bench/bench2.js     # same, with Lightpanda
+```
 
 ## License
 

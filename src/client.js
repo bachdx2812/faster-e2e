@@ -1,36 +1,58 @@
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { SOCKET } from './paths.js';
 
-const PORT = +(process.env.FASTER_E2E_PORT || 4577);
-const get = path => new Promise((resolve, reject) => {
-  http.get({ host: '127.0.0.1', port: PORT, path }, res => { let b = ''; res.on('data', d => b += d); res.on('end', () => resolve(JSON.parse(b))); }).on('error', reject);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const get = (path, timeout = 2000) => new Promise((resolve, reject) => {
+  const req = http.get({ socketPath: SOCKET, path, timeout }, res => {
+    let b = ''; res.on('data', d => b += d);
+    res.on('end', () => { try { resolve(JSON.parse(b)); } catch (e) { reject(e); } });
+    res.on('error', reject);
+  });
+  req.on('timeout', () => req.destroy(new Error('faster-e2e: broker did not answer ' + path)));
+  req.on('error', reject);
 });
 
-/** Bảo đảm broker đang chạy; tự khởi động (tách rời) nếu chưa có. */
+/** Makes sure the broker is running; starts it detached if it is not. Resolves to its status. */
 export async function ensureBroker() {
   try { return await get('/status'); } catch {}
   spawn(process.execPath, [fileURLToPath(new URL('./broker.js', import.meta.url))], { detached: true, stdio: 'ignore' }).unref();
-  for (let i = 0; i < 100; i++) { await new Promise(r => setTimeout(r, 50)); try { return await get('/status'); } catch {} }
-  throw new Error('faster-e2e: could not start the broker on port ' + PORT);
+  for (let i = 0; i < 100; i++) { await sleep(50); try { return await get('/status'); } catch {} }
+  throw new Error('faster-e2e: could not start the broker at ' + SOCKET);
 }
 
-/** Xếp hàng lấy một slot. Trả về hàm release(). Slot tự trả nếu tiến trình chết. */
-export async function acquireSlot(who = '') {
-  await ensureBroker();
-  return new Promise((resolve, reject) => {
-    const req = http.get({ host: '127.0.0.1', port: PORT, path: '/slot?who=' + encodeURIComponent(who), agent: false }, res => {
-      res.on('data', d => { if (String(d).includes('go')) resolve(() => req.destroy()); });
-      res.on('error', () => {});
-    });
-    req.on('error', reject);
+// Opens a long-lived request; resolves to a release function once `word` arrives, or null if the broker went away.
+const lease = (path, word) => new Promise(resolve => {
+  let granted = false;
+  const req = http.get({ socketPath: SOCKET, path, agent: false }, res => {
+    res.on('data', d => { if (!granted && String(d).includes(word)) { granted = true; resolve(() => req.destroy()); } });
+    res.on('close', () => { if (!granted) resolve(null); });
+    res.on('error', () => {});
   });
+  req.on('error', () => { if (!granted) resolve(null); });
+});
+
+async function leaseWithRetry(path, word) {
+  for (let attempt = 0; attempt < 5; attempt++) { // the broker may exit (idle, killed) between calls: restart and retry
+    await ensureBroker();
+    const release = await lease(path, word);
+    if (release) return release;
+    await sleep(200);
+  }
+  throw new Error('faster-e2e: lost the broker while waiting');
 }
 
-/** Endpoint của browser server dùng chung cho phiên bản Playwright này. */
+/** Waits in the machine-wide queue for a slot. Resolves to release(). The slot also frees itself if this process dies. */
+export const acquireSlot = (who = '') => leaseWithRetry('/slot?who=' + encodeURIComponent(who), 'go');
+
+/** Keeps the broker and its shared browsers alive until the returned release() is called. */
+export const holdBroker = () => leaseWithRetry('/hold', 'held');
+
+/** WebSocket endpoint of the shared browser for this Playwright version (or of Lightpanda). */
 export async function sharedBrowserEndpoint(version, pwCorePath, engine = 'chromium') {
   await ensureBroker();
-  const r = await get(`/browser?engine=${engine}&version=${encodeURIComponent(version)}&pw=${encodeURIComponent(pwCorePath)}`);
+  const r = await get(`/browser?engine=${encodeURIComponent(engine)}&version=${encodeURIComponent(version)}&pw=${encodeURIComponent(pwCorePath)}`, 60_000);
   if (r.error) throw new Error('faster-e2e: ' + r.error);
   return r.wsEndpoint;
 }

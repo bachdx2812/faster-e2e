@@ -29,11 +29,13 @@ const server = http.createServer((req, res) => {
 }).listen(0, '127.0.0.1');
 await new Promise(r => server.once('listening', r));
 const BASE = 'http://127.0.0.1:' + server.address().port + '/';
+let preexisting = null;
+const browserPids = () => new Set(execSync('ps -axo pid=,command=').toString().split('\n').filter(l => /ms-playwright/.test(l)).map(l => parseInt(l)));
 function sample(pids) {
   let rss = 0, n = 0, foreign = 0; const cpu = {};
   for (const l of execSync('ps -axo pid=,ppid=,rss=,time=,command=', { maxBuffer: 1 << 26 }).toString().split('\n')) {
     const m = l.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/); if (!m) continue;
-    const ours = pids.has(+m[1]) || pids.has(+m[2]) || /faster-e2e\/src\/(broker|browser-host)/.test(m[5]);
+    const ours = pids.has(+m[1]) || pids.has(+m[2]) || /faster-e2e\/src\/(broker|browser-host)/.test(m[5]) || (m[5].includes('ms-playwright') && preexisting && !preexisting.has(+m[1]));
     if (!ours && m[5].includes('ms-playwright')) foreign++;
     if (ours) pids.add(+m[1]); else continue; // follow the process tree, so other sessions' browsers are not counted
     if (m[5].includes('ms-playwright')) n++;
@@ -44,6 +46,7 @@ function sample(pids) {
 const med = a => [...a].sort((x, y) => x - y)[a.length >> 1];
 async function run(label, agents, env) {
   execSync(`node ${root}/bin/faster-e2e.js stop`); await sleep(700);
+  preexisting = browserPids();
   const t0 = performance.now(); let done = false; const pids = new Set(), out = [];
   const all = Promise.all(Array.from({ length: agents }, () => new Promise(r => {
     const p = spawn('node', [dir + '/heavy-agent.js'], { env: { ...process.env, BASE, READY, FASTER_E2E_SLOTS: SLOTS, FASTER_E2E_BROWSER_GRACE_MS: '2000', ...env } });

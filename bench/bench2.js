@@ -4,18 +4,22 @@ import fs from 'node:fs';
 const dir = import.meta.dirname, root = dir + '/..';
 const BASE = 'http://127.0.0.1:4599', DUR = dir + '/durations.txt';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+let preexisting = null;
+const browserPids = () => new Set(execSync('ps -axo pid=,command=').toString().split('\n').filter(l => /ms-playwright|lightpanda serve/.test(l)).map(l => parseInt(l)));
 function sample(pids) { // follows our own process tree, so other sessions' browsers are not counted
   const out = execSync('ps -axo pid=,ppid=,rss=,time=,command=', { maxBuffer: 1 << 26 }).toString().split('\n');
   let rss = 0, n = 0, foreign = 0; const cpu = {};
   for (const l of out) { const m = l.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/); if (!m) continue;
     const br = m[5].includes('ms-playwright') || m[5].includes('lightpanda serve');
-    const ours = pids.has(+m[1]) || pids.has(+m[2]) || /faster-e2e\/src\/(broker|browser-host)/.test(m[5]);
+    // ours: in our process tree, or a browser process that did not exist before this run (Chrome helpers detach from the tree)
+    const ours = pids.has(+m[1]) || pids.has(+m[2]) || /faster-e2e\/src\/(broker|browser-host)/.test(m[5]) || (br && preexisting && !preexisting.has(+m[1]));
     if (!ours) { if (br) foreign++; continue; }
     pids.add(+m[1]); if (br) n++; rss += +m[3] / 1024; const t = m[4].split(':').map(parseFloat); cpu[m[1]] = t.length === 3 ? t[0] * 3600 + t[1] * 60 + t[2] : t[0] * 60 + t[1]; }
   return { rss, cpu, n, foreign };
 }
 async function run(label, agents, env) {
   execSync(`node ${root}/bin/faster-e2e.js stop`); await sleep(800); fs.rmSync(DUR, { force: true });
+  preexisting = browserPids();
   const t0 = performance.now(); let done = false, failed = 0, foreign = 0; const pids = new Set();
   const all = Promise.all(Array.from({ length: agents }, (_, i) => new Promise(r => {
     const p = spawn('node', [root + '/node_modules/playwright/cli.js', 'test'], { cwd: dir + '/pw', env: { ...process.env, BASE, DUR_FILE: DUR, OUT_DIR: dir + '/.out/' + i, ...env }, stdio: 'ignore' });

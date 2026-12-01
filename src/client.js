@@ -46,15 +46,18 @@ async function leaseWithRetry(path, word) {
 /** Waits in the machine-wide queue for a slot. Resolves to release(). The slot also frees itself if this process dies. */
 export const acquireSlot = (who = '') => leaseWithRetry('/slot?who=' + encodeURIComponent(who), 'go');
 
-/** Keeps the broker and its shared browsers alive until the returned release() is called. */
-export const holdBroker = () => leaseWithRetry('/hold', 'held');
-
-/** WebSocket endpoint of the shared browser for this Playwright version (or of Lightpanda). */
-export async function sharedBrowserEndpoint(version, pwCorePath, engine = 'chromium') {
+/**
+ * Finds (or starts) the shared browser for this Playwright version and launch options, and holds it.
+ * Resolves to { wsEndpoint, release }. The browser stays up until every holder has released it.
+ */
+export async function sharedBrowser({ engine = 'chromium', version = '', pwCorePath = '', launchOptions = {} } = {}) {
   await ensureBroker();
-  const r = await get(`/browser?engine=${encodeURIComponent(engine)}&version=${encodeURIComponent(version)}&pw=${encodeURIComponent(pwCorePath)}`, 60_000);
+  const q = new URLSearchParams({ engine, version, pw: pwCorePath, opts: JSON.stringify(launchOptions) });
+  const r = await get('/browser?' + q, 60_000);
   if (r.error) throw new Error('faster-e2e: ' + r.error);
-  return r.wsEndpoint;
+  const release = await lease('/hold?key=' + encodeURIComponent(r.key), 'held');
+  if (!release) throw new Error('faster-e2e: lost the broker while connecting to the shared browser');
+  return { wsEndpoint: r.wsEndpoint, release };
 }
 
 export const status = () => get('/status');

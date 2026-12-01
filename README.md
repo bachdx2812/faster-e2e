@@ -43,7 +43,28 @@ export default defineConfig({ use: { ...fastUse } });
 
 Then import `test` from `./fixtures.js` in your spec files instead of from `@playwright/test`.
 
-Do not set `channel: 'chrome'` / `'chromium'` or `headless: false`. Full Chrome used about twice the CPU and wall time of the headless shell in the benchmarks below. A project that sets `channel`, `headless: false` or any `launchOptions` gets its own private browser instead of the shared one, because a shared server cannot honour per-project launch settings. It still uses the queue.
+Do not set `channel: 'chrome'` / `'chromium'` or `headless: false`. Full Chrome used about twice the CPU and wall time of the headless shell in the benchmarks below.
+
+Launch settings are respected. Projects that set `launchOptions.args`, `channel`, `ignoreDefaultArgs` or `chromiumSandbox` share one browser per distinct combination. Settings a shared server cannot honour (`headless: false`, `proxy`, `env`, `executablePath`, ...) give that project a private browser, as without faster-e2e. The queue applies either way.
+
+### Scripts that use the Playwright library
+
+If your scripts call `chromium.launch()` themselves instead of using Playwright Test, swap in `launch`:
+
+```js
+import { chromium } from 'playwright';
+import { launch, withSlot } from 'faster-e2e';
+
+const browser = await launch(chromium, { args: ['--use-angle=default'] }); // shared when the options allow it
+const page = await (await browser.newContext()).newPage();
+await withSlot(async () => {            // optional: hold a machine-wide slot for the heavy part
+  await page.goto('http://localhost:4173');
+  // ...
+});
+await browser.close();                  // disconnects; the shared browser stays up for other agents
+```
+
+If Playwright is not installed in the current working directory, pass where it is: `launch(chromium, options, { resolveFrom: import.meta.url })`.
 
 ### Options
 
@@ -67,6 +88,7 @@ Do not set `channel: 'chrome'` / `'chromium'` or `headless: false`. Full Chrome 
 | `FASTER_E2E_LP_PORT` | `4578` | Local port Lightpanda listens on |
 | `FASTER_E2E_HOME` | `~/.faster-e2e` | Directory holding the broker socket |
 | `FASTER_E2E_IDLE_MS` | `600000` | Idle time before the broker shuts itself down |
+| `FASTER_E2E_BROWSER_GRACE_MS` | `30000` | How long an unused shared browser is kept before it is closed |
 
 ### CLI
 
@@ -133,7 +155,8 @@ What the numbers say:
 ## Caveats
 
 - Agents that share one checkout need separate Playwright `outputDir`s. Otherwise they delete each other's results directory and tests fail. Separate git worktrees avoid this.
-- The shared browser applies to Chromium only. Other browsers launch normally. Each Playwright version gets its own browser server, since client and server versions must match.
+- The shared browser applies to Chromium only. Other browsers launch normally. Each Playwright version and each distinct set of launch options gets its own browser server, since client and server versions must match. A shared browser nobody is connected to is closed after 30 seconds.
+- A shared browser means agents share one browser process. If your tests measure frame rate or CPU of the page itself, other agents' pages in the same browser can skew that; use `shared: false` (or `FASTER_E2E_SHARED=0`) and rely on the queue.
 - The queue only governs browser tests. Dev servers, builds and type checks from other agents still compete for CPU unless you wrap them in `faster-e2e run --`.
 - Only the test body is queued. Browser work in `beforeAll` hooks or worker-scoped fixtures runs outside a slot.
 - If the shared browser crashes, every test connected to it fails at once. Playwright then starts fresh workers, which get a new browser.
@@ -148,6 +171,7 @@ The broker is a small HTTP server on a Unix socket in `~/.faster-e2e` (a named p
 ```bash
 npm test                      # broker and queue tests (no browser needed)
 node bench/bench2.js          # 16-agent benchmark, Chromium
+node bench/heavy.js           # render-heavy page; --dir <built app> to use your own
 LP=1 node bench/bench2.js     # same, with Lightpanda
 ```
 

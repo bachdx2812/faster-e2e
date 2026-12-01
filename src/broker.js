@@ -16,10 +16,11 @@ const num = (v, d) => { const n = Math.floor(Number(v)); return Number.isFinite(
 const SLOTS = num(process.env.FASTER_E2E_SLOTS, Math.max(2, Math.floor(os.availableParallelism() / 2)));
 const IDLE_MS = num(process.env.FASTER_E2E_IDLE_MS, 10 * 60_000);
 const LP_PORT = num(process.env.FASTER_E2E_LP_PORT, 4578);
+const BROWSER_GRACE_MS = num(process.env.FASTER_E2E_BROWSER_GRACE_MS, 30_000);
 
 let active = 0, holds = 0, served = 0, maxWaitMs = 0;
 const queue = [];            // { res, since, who, granted }
-const browsers = new Map();  // Playwright version | 'lightpanda' -> { proc, ws: Promise<string> }
+const browsers = new Map();  // key -> { proc, ws: Promise<string>, holders, timer }; key = 'lightpanda' or version + launch options
 let idleTimer;
 
 function pump() {
@@ -35,34 +36,45 @@ function pump() {
   if (!active && !queue.length && !holds) idleTimer = setTimeout(shutdown, IDLE_MS);
 }
 
-function chromiumFor(version, pwCore) {
-  const b = browsers.get(version);
-  if (b) return b.ws;
+// A shared browser nobody holds is closed after a grace period, so idle agents cost no RAM.
+function touch(key) {
+  const b = browsers.get(key); if (!b) return;
+  clearTimeout(b.timer);
+  if (!b.holders) b.timer = setTimeout(() => { if (!b.holders) { browsers.delete(key); b.proc.kill(); } }, BROWSER_GRACE_MS);
+}
+
+function chromiumFor(version, pwCore, opts) {
+  try { opts = JSON.stringify(JSON.parse(opts || '{}')); } catch { return Promise.reject(new Error('bad launch options')); }
+  const key = version + ' ' + opts;
+  const b = browsers.get(key);
+  if (b) { touch(key); return b.ws.then(ws => ({ ws, key })); }
   if (!version || !pwCore || !path.isAbsolute(pwCore)) return Promise.reject(new Error('bad playwright-core path'));
   // stdin stays piped: the host exits when this process dies, so no browser is orphaned.
-  const proc = spawn(process.execPath, [fileURLToPath(new URL('./browser-host.js', import.meta.url)), pwCore], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const proc = spawn(process.execPath, [fileURLToPath(new URL('./browser-host.js', import.meta.url)), pwCore, opts], { stdio: ['pipe', 'pipe', 'pipe'] });
   const ws = new Promise((resolve, reject) => {
     let out = '', err = '';
     proc.stdout.on('data', d => { out += d; const m = out.match(/ws:\/\/\S+/); if (m) resolve(m[0]); });
     proc.stderr.on('data', d => { err = (err + d).slice(-2000); });
     proc.on('error', reject);
-    proc.on('exit', code => { browsers.delete(version); reject(new Error(`browser host exited (${code}): ${err.trim().split('\n').slice(0, 3).join(' | ')}`)); });
+    proc.on('exit', code => { if (browsers.get(key)?.proc === proc) browsers.delete(key); reject(new Error(`browser host exited (${code}): ${err.split('\n').map(l => l.trim()).filter(l => l && !/^(logs:|'<launching>|'|at |node:|\^|\{|\})/.test(l)).slice(0, 3).join(' | ').slice(0, 400)}`)); });
   });
   ws.catch(() => {});
-  browsers.set(version, { proc, ws });
-  return ws;
+  browsers.set(key, { proc, ws, holders: 0 });
+  ws.then(() => touch(key), () => {}); // the grace period starts once the browser is up, never mid-launch
+  return ws.then(ws => ({ ws, key }));
 }
 
 // Lightpanda: a headless browser without rendering, driven over CDP. One process serves every agent.
 function lightpanda() {
-  const b = browsers.get('lightpanda');
-  if (b) return b.ws;
+  const key = 'lightpanda';
+  const b = browsers.get(key);
+  if (b) { touch(key); return b.ws.then(ws => ({ ws, key })); }
   const bin = process.env.FASTER_E2E_LIGHTPANDA || path.join(os.homedir(), '.cache/lightpanda-node/lightpanda');
   if (!fs.existsSync(bin)) return Promise.reject(new Error(`Lightpanda binary not found at ${bin} (install @lightpanda/browser or set FASTER_E2E_LIGHTPANDA)`));
   const proc = spawn(bin, ['serve', '--host', '127.0.0.1', '--port', String(LP_PORT), '--cdp-max-connections', '128'], { stdio: 'ignore' });
   const ws = new Promise((resolve, reject) => {
     let done = false;
-    const fail = e => { done = true; browsers.delete('lightpanda'); reject(e); };
+    const fail = e => { done = true; if (browsers.get(key)?.proc === proc) browsers.delete(key); reject(e); };
     proc.on('error', fail);
     proc.on('exit', code => fail(new Error(`lightpanda exited (${code}); is port ${LP_PORT} in use?`)));
     const t0 = Date.now();
@@ -71,8 +83,9 @@ function lightpanda() {
     setTimeout(probe, 30);
   });
   ws.catch(() => {});
-  browsers.set('lightpanda', { proc, ws });
-  return ws;
+  browsers.set(key, { proc, ws, holders: 0 });
+  ws.then(() => touch(key), () => {}); // the grace period starts once the browser is up, never mid-launch
+  return ws.then(ws => ({ ws, key }));
 }
 
 function shutdown() {
@@ -91,15 +104,17 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === '/hold') { // keeps the broker (and its browsers) alive while a worker is connected
     res.writeHead(200, { 'content-type': 'text/plain' }); res.write('held\n');
-    holds++; res.on('close', () => { holds--; pump(); });
+    const key = url.searchParams.get('key'), b = browsers.get(key);
+    holds++; if (b) { b.holders++; touch(key); }
+    res.on('close', () => { holds--; if (b) { b.holders--; touch(key); } pump(); });
     return pump();
   }
   if (url.pathname === '/browser') {
-    try { res.end(JSON.stringify({ wsEndpoint: url.searchParams.get('engine') === 'lightpanda' ? await lightpanda() : await chromiumFor(url.searchParams.get('version'), url.searchParams.get('pw')) })); }
+    try { const r = url.searchParams.get('engine') === 'lightpanda' ? await lightpanda() : await chromiumFor(url.searchParams.get('version'), url.searchParams.get('pw'), url.searchParams.get('opts')); res.end(JSON.stringify({ wsEndpoint: r.ws, key: r.key })); }
     catch (e) { res.writeHead(500); res.end(JSON.stringify({ error: String(e.message) })); }
     return;
   }
-  if (url.pathname === '/status') return res.end(JSON.stringify({ pid: process.pid, slots: SLOTS, active, queued: queue.length, holds, served, maxWaitMs, waiting: queue.map(w => w.who), browsers: [...browsers.keys()] }));
+  if (url.pathname === '/status') return res.end(JSON.stringify({ pid: process.pid, slots: SLOTS, active, queued: queue.length, holds, served, maxWaitMs, waiting: queue.map(w => w.who), browsers: [...browsers].map(([key, b]) => ({ key, holders: b.holders })) }));
   if (url.pathname === '/stop') { res.end('{}'); return setTimeout(shutdown, 50); }
   res.writeHead(404); res.end();
 });

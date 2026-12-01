@@ -2,7 +2,7 @@
 // because a Playwright client can only connect to a server of the same version.
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)(process.argv[2]);
-const server = await chromium.launchServer({ headless: true });
+const server = await chromium.launchServer({ ...JSON.parse(process.argv[3] || '{}'), headless: true });
 console.log(server.wsEndpoint());
 const bye = async () => { await server.close().catch(() => {}); process.exit(0); };
 process.on('SIGTERM', bye);

@@ -1,4 +1,4 @@
-import type { TestType } from '@playwright/test';
+import type { TestType, BrowserType, Browser, LaunchOptions } from '@playwright/test';
 
 export interface FastOptions {
   /** Wait for a machine-wide slot before each test. Default: true (false with Lightpanda). */
@@ -21,9 +21,23 @@ export const fastUse: {
   contextOptions: { reducedMotion: 'reduce' };
 };
 
+/**
+ * For scripts that use the Playwright library directly: a drop-in for `chromium.launch(options)`.
+ * Connects to the shared browser when the options allow it, otherwise launches a private one.
+ */
+export function launch(
+  chromium: BrowserType,
+  options?: LaunchOptions,
+  extra?: { engine?: 'chromium' | 'lightpanda'; /** Directory, file path or import.meta.url of the project that has Playwright installed. Default: cwd. */ resolveFrom?: string | URL },
+): Promise<Browser>;
+
+/** Runs `fn` while holding one machine-wide slot. */
+export function withSlot<T>(fn: () => T | Promise<T>, who?: string): Promise<T>;
+
 export interface BrokerStatus {
   pid: number; slots: number; active: number; queued: number; holds: number;
-  served: number; maxWaitMs: number; waiting: string[]; browsers: string[];
+  served: number; maxWaitMs: number; waiting: string[];
+  browsers: { key: string; holders: number }[];
 }
 export function ensureBroker(): Promise<BrokerStatus>;
 export function status(): Promise<BrokerStatus>;

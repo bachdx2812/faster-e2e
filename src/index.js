@@ -1,7 +1,8 @@
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
-import { acquireSlot, holdBroker, sharedBrowserEndpoint } from './client.js';
+import { fileURLToPath } from 'node:url';
+import { acquireSlot, sharedBrowser } from './client.js';
 export { acquireSlot, ensureBroker, status, stop } from './client.js';
 
 // Finds the project's playwright-core. It is a transitive dependency, so with strict package
@@ -18,8 +19,62 @@ function resolvePlaywrightCore(dirs) {
   throw new Error('faster-e2e: cannot find playwright-core from ' + dirs.join(', '));
 }
 
+// Launch options a shared server can honour: one server is kept per distinct combination.
+// `headless: true`, `timeout` and `slowMo` are fine too (the last two apply on the client side).
+// Anything else (headless: false, executablePath, env, proxy, ...) needs a private browser.
+const SHAREABLE = ['args', 'channel', 'ignoreDefaultArgs', 'chromiumSandbox'];
+const CLIENT_SIDE = ['headless', 'timeout', 'slowMo'];
+function shareable(options = {}) {
+  if (options.headless === false) return null;
+  const out = {};
+  for (const [k, v] of Object.entries(options)) {
+    if (v === undefined || CLIENT_SIDE.includes(k)) continue;
+    if (!SHAREABLE.includes(k)) return null;
+    if (!(Array.isArray(v) && v.length === 0)) out[k] = v;
+  }
+  return out;
+}
+
+async function connectShared(browserType, { engine, launchOptions, resolveFrom, slowMo, timeout }) {
+  const core = engine === 'lightpanda' ? {} : resolvePlaywrightCore(resolveFrom);
+  const { wsEndpoint, release } = await sharedBrowser({ engine, version: core.version, pwCorePath: core.dir, launchOptions });
+  try {
+    const browser = engine === 'lightpanda' ? await browserType.connectOverCDP(wsEndpoint, { slowMo, timeout })
+      : await browserType.connect(wsEndpoint, { slowMo, timeout });
+    browser.on('disconnected', release); // also fires on browser.close()
+    return browser;
+  } catch (e) { release(); throw e; }
+}
+
+const engineOf = opts => {
+  const engine = opts.engine || process.env.FASTER_E2E_ENGINE || 'chromium';
+  if (engine !== 'chromium' && engine !== 'lightpanda') throw new Error(`faster-e2e: unknown engine "${engine}" (use "chromium" or "lightpanda")`);
+  return engine;
+};
+const toDir = from => { const p = String(from).startsWith('file:') ? fileURLToPath(from) : String(from); return fs.existsSync(p) && fs.statSync(p).isDirectory() ? p : path.dirname(p); };
+
 /**
- * Wraps Playwright's `test`:
+ * For scripts that use the Playwright library directly. Drop-in for `chromium.launch(options)`:
+ *   const browser = await launch(chromium, { args: [...] });
+ * Connects to the shared browser when the options allow it, otherwise launches a private one.
+ * `resolveFrom` (a directory, file path or import.meta.url; default: cwd) says where the project's Playwright is installed.
+ */
+export async function launch(chromium, options = {}, { engine: e, resolveFrom } = {}) {
+  const engine = engineOf({ engine: e });
+  const launchOptions = shareable(options);
+  if (process.env.FASTER_E2E_SHARED === '0' || (!launchOptions && engine !== 'lightpanda')) return chromium.launch(options);
+  return connectShared(chromium, { engine, launchOptions, slowMo: options.slowMo, timeout: options.timeout,
+    resolveFrom: [...(resolveFrom ? [toDir(resolveFrom)] : []), process.cwd()] });
+}
+
+/** Runs `fn` while holding one machine-wide slot: `await withSlot(() => playTheGame(page))`. */
+export async function withSlot(fn, who = path.basename(process.cwd())) {
+  const release = await acquireSlot(who);
+  try { return await fn(); } finally { release(); }
+}
+
+/**
+ * Wraps Playwright Test's `test`:
  *   import { test as base } from '@playwright/test';
  *   export const test = fast(base);
  * - queue:  each test waits for a machine-wide slot first. The wait does not count against the test timeout.
@@ -27,8 +82,7 @@ function resolvePlaywrightCore(dirs) {
  * - engine: 'chromium' (default) or 'lightpanda' (also FASTER_E2E_ENGINE).
  */
 export function fast(base, opts = {}) {
-  const engine = opts.engine || process.env.FASTER_E2E_ENGINE || 'chromium';
-  if (engine !== 'chromium' && engine !== 'lightpanda') throw new Error(`faster-e2e: unknown engine "${engine}" (use "chromium" or "lightpanda")`);
+  const engine = engineOf(opts);
   const shared = opts.shared ?? process.env.FASTER_E2E_SHARED !== '0';
   // The queue is off by default with Lightpanda: measured, it only made runs slower.
   const queue = opts.queue ?? (process.env.FASTER_E2E_QUEUE ? process.env.FASTER_E2E_QUEUE !== '0' : engine !== 'lightpanda');
@@ -40,23 +94,14 @@ export function fast(base, opts = {}) {
   }, { auto: true, timeout: 30 * 60_000 }]; // own timeout => queue time is not charged to the test
 
   if (shared || engine === 'lightpanda') fixtures.browser = [async ({ playwright, browserName, headless, channel, launchOptions }, use, workerInfo) => {
-    // A shared server cannot honour per-project launch settings, so those projects (and non-Chromium
-    // browsers) get a private browser, exactly as without faster-e2e.
-    const custom = !!channel || headless === false || Object.keys(launchOptions || {}).length > 0;
-    let browser, release = () => {};
-    if (browserName !== 'chromium' || (custom && engine !== 'lightpanda')) {
-      browser = await playwright[browserName].launch({ ...launchOptions, headless, ...(channel ? { channel } : {}) });
-    } else {
-      release = await holdBroker();
-      try {
-        if (engine === 'lightpanda') browser = await playwright.chromium.connectOverCDP(await sharedBrowserEndpoint('', '', 'lightpanda'));
-        else {
-          const core = resolvePlaywrightCore([workerInfo.config.rootDir, process.cwd()]);
-          browser = await playwright.chromium.connect(await sharedBrowserEndpoint(core.version, core.dir));
-        }
-      } catch (e) { release(); throw e; }
-    }
-    try { await use(browser); } finally { await browser.close().catch(() => {}); release(); }
+    const options = { ...launchOptions, headless, ...(channel ? { channel } : {}) };
+    const launchShared = shareable(options);
+    // Non-Chromium browsers, and projects whose launch settings a shared server cannot honour
+    // (headless: false, proxy, env, ...), get a private browser, exactly as without faster-e2e.
+    const browser = browserName !== 'chromium' || (!launchShared && engine !== 'lightpanda')
+      ? await playwright[browserName].launch(options)
+      : await connectShared(playwright.chromium, { engine, launchOptions: launchShared, slowMo: options.slowMo, resolveFrom: [workerInfo.config.rootDir, process.cwd()] });
+    try { await use(browser); } finally { await browser.close().catch(() => {}); }
   }, { scope: 'worker', timeout: 90_000 }];
 
   return base.extend(fixtures);

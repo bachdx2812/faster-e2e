@@ -38,6 +38,9 @@ test('run reports a missing command, and usage errors exit 2', () => {
 
 test('guide prints the agent instructions', () => {
   const out = cli('guide').stdout;
+  assert.match(out, /^## Running browser tests on this machine/);
   assert.match(out, /faster-e2e run -- /);
   assert.match(out, /--profile game/);
+  assert.doesNotMatch(out, /\]\(#/);          // no dangling in-page links once pasted elsewhere
+  assert.doesNotMatch(out, /agents:(start|end)/);
 });

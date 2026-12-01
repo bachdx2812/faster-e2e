@@ -12,6 +12,91 @@ When several agents each run `playwright test` at the same time, every one of th
 
 A broker process starts automatically on first use and exits after 10 minutes of inactivity. There is nothing to run by hand.
 
+<!-- agents:start -->
+## For AI agents
+
+You are probably one of several agents working on this machine at the same time. Everything you need to run browser tests correctly is in this section.
+
+**The problem.** Each agent that runs browser tests launches its own browser. With several at once the machine runs out of CPU, pages slow down several-fold, and tests fail on timing even though the code is right. `faster-e2e` makes agents queue for the browser and share one, so a test is slower to start but its result can be trusted.
+
+**The rule.** Anything that opens a browser (e2e tests, visual checks, scripted play-throughs) goes through `faster-e2e`.
+
+### Run tests
+
+Run from the project directory. If the package is missing and you may add dev dependencies: `npm i -D github:bachdx2812/faster-e2e`.
+
+| You are running | Command |
+|---|---|
+| Playwright Test | `npx faster-e2e run --browser -- npx playwright test` |
+| Playwright Test on a canvas or WebGL page | `npx faster-e2e run --browser --profile game -- npx playwright test` |
+| Any other test command (pytest, Cypress, Puppeteer, a script) | `npx faster-e2e run -- <command>` |
+| A build, type check or other heavy step you want queued too | `npx faster-e2e run -- <command>` |
+
+No code changes are needed for any of these. `run` waits for a free slot, runs your command unchanged, and exits with your command's exit code.
+
+If the project's tests already import `test` from a fixtures file that calls `fast(base)`, plain `npx playwright test` is already queued and shared: do not wrap it again.
+
+### Pick the profile
+
+- **`service`** (default): pages built from DOM elements, such as forms, tables and dashboards.
+- **`game`**: the page draws on a `<canvas>` or uses WebGL, or animates continuously. Headless Chromium draws on the CPU by default and one such page can use a whole core; `--profile game` draws on the GPU instead (measured: about 3x less CPU for one page, about 9x less with 8 agents).
+- If screenshots are compared against stored baselines, keep the profile the baselines were recorded with. GPU and CPU rendering differ by a few pixels.
+- **Lightpanda** (`--engine lightpanda`, or `FASTER_E2E_ENGINE=lightpanda`) is about 4x faster per test for DOM pages. It does not render, so no real screenshots, no canvas, and one browser context per connection. Use it only to iterate quickly, and re-run on Chromium before you report the work as done.
+
+### Read the outcome
+
+- **Exit code**: your command's own. From `faster-e2e` itself: `127` the command was not found, `2` wrong usage, `1` an error explained on stderr.
+- **A long silence at the start is the queue, not a hang.** Check with `npx faster-e2e status --json`: `active` is how many slots are in use, `queued` how many wait, `waiting` who they are.
+- **Allow for the wait in your own timeout.** With `run`, your command has not started while it queues, so a tool-call timeout can cut it off before any test ran. Start long suites in the background or with a generous limit. A run that was cut off while queueing measured nothing: it is not a failure, run it again.
+- **A test failed.** Run it once more through the queue before touching the code. If it passes, the first failure was machine load. Do not raise timeouts, add retries or add sleeps to get past it.
+
+### Do not
+
+- Do not launch a headed browser or full Chrome (`headless: false`, `channel: 'chrome'`) for automated checks. Full Chrome used about twice the CPU of the headless shell.
+- Do not verify a change by clicking through the app step by step with a browser tool. Write a scripted test and run it: a script takes milliseconds per step, a model-driven click takes seconds.
+- Do not run `faster-e2e stop`, kill browser processes you did not start, or change `FASTER_E2E_SLOTS` while `status` shows other work (`active`, `queued` or `holds` above zero). They belong to other agents.
+- Do not share an output folder. If several agents work in one checkout, give each run its own Playwright `outputDir`, or use separate git worktrees; otherwise runs delete each other's results and fail.
+- Do not put browser work in `beforeAll` hooks expecting it to be queued. With `fast()`, only the test body holds a slot.
+
+### Drive a browser interactively (CDP, MCP)
+
+When you really need a live browser, for example to explore a page before writing the test, use the shared one instead of launching your own:
+
+```bash
+npx faster-e2e endpoint --cdp     # prints {"wsEndpoint":"ws://...","cdpEndpoint":"http://127.0.0.1:4579"}
+```
+
+Keep that command running in the background while you work and kill it when you are done; the browser stays up only while someone holds it. Point CDP tools (Puppeteer, `connectOverCDP`, an MCP browser server's CDP endpoint option) at `cdpEndpoint`; `wsEndpoint` is for Playwright's `browserType.connect()`. Create your own browser context: the default context, with its tabs and cookies, is shared with every other agent on that endpoint.
+
+### When something goes wrong
+
+| You see | Do |
+|---|---|
+| Nothing happens after starting a run | It is queued. `npx faster-e2e status --json` |
+| `cannot find playwright-core` | Run from the project directory, where Playwright is installed |
+| `browser host exited` | The browser is not installed: `npx playwright install chromium` |
+| A Playwright version mismatch when connecting | Run from the project directory, so the shared browser is started with the project's own Playwright version |
+| `Lightpanda binary not found` | Drop `--engine lightpanda`, or install `@lightpanda/browser` |
+| `could not start the broker` | `~/.faster-e2e` must be writable; then `npx faster-e2e start` |
+| The CDP port is taken | Set `FASTER_E2E_CDP_PORT` to a free port |
+| `launchOptions` from the Playwright config have no effect | With `run --browser`, Playwright connects to the shared browser and skips them. Use `--profile` for GPU rendering, or the `fast()` wrapper, which honours them |
+
+### Details worth knowing
+
+- `run` holds one slot for the whole command, however many tests it contains. The `fast()` wrapper queues each test separately, which shares the machine more fairly; prefer it when you can edit the project (see [Usage](#usage)).
+- With `fast()`, time spent queueing is not charged to the test's timeout.
+- The broker starts by itself on first use and exits after 10 minutes with nothing to do. A shared browser nobody uses is closed after 30 seconds.
+- Agents share a queue only if they share a home directory. Agents in separate containers each get their own.
+- The CDP port is open to every process on the machine. Use `--cdp` only on a machine you trust.
+- Any language can talk to the broker directly: it is plain HTTP on a Unix socket, described under [Protocol](#protocol).
+<!-- agents:end -->
+
+To give these instructions to the agents working in a project, append them to the file they read:
+
+```bash
+npx faster-e2e guide >> AGENTS.md
+```
+
 ## Two profiles: web services and web games
 
 | | `service` (default) | `game` |
@@ -40,33 +125,6 @@ npm i -D github:bachdx2812/faster-e2e
 ```
 
 Requires `@playwright/test` 1.40+ in your project. CI runs the tests on Linux and macOS with Node 20, 22 and 24; Windows is untested. TypeScript types are included.
-
-## Use it from any agent, in any language
-
-Pick the first row that fits. The first four need no code changes.
-
-| You run | Do this |
-|---|---|
-| Any test command (pytest, Cypress, Puppeteer, a shell script) | `npx faster-e2e run -- <command>` |
-| Playwright Test | `npx faster-e2e run --browser -- npx playwright test` |
-| Playwright Test on a canvas or WebGL game | `npx faster-e2e run --browser --profile game -- npx playwright test` |
-| A tool that speaks CDP (Puppeteer, `connectOverCDP`, an MCP browser server) | `npx faster-e2e endpoint --cdp`, then point the tool at the printed `cdpEndpoint` |
-| JavaScript you are willing to edit | `fast()` or `launch()`, see [Usage](#usage) |
-| Anything else | The broker's HTTP protocol, see [Protocol](#protocol) |
-
-To tell your agents about it, append the ready-made instructions to whatever file they read:
-
-```bash
-npx faster-e2e guide >> AGENTS.md
-```
-
-How the CLI modes differ from the JavaScript wrapper:
-
-- `run` holds one slot for the whole command, however many tests it runs. `fast()` queues each test separately, which shares the machine more fairly.
-- `run --browser` sets `PW_TEST_CONNECT_WS_ENDPOINT`, which Playwright Test reads by itself. Playwright then ignores `launchOptions` from your config, so use `--profile` for GPU rendering. Run it from the project directory, so the shared browser matches the project's Playwright version.
-- `endpoint` prints `{"wsEndpoint": ..., "cdpEndpoint": ...}` and keeps the browser alive until you kill it. `wsEndpoint` is for `browserType.connect()`; `cdpEndpoint` is for CDP clients.
-- A CDP client that does not create its own browser context shares the default one (tabs, cookies) with every other agent on that endpoint. Playwright's `connectOverCDP(...).newContext()` is isolated.
-- The CDP port (4579, `FASTER_E2E_CDP_PORT`) is open to any process on the machine. Chromium refuses WebSocket connections from web pages, but only use `--cdp` on a machine you trust.
 
 ## Usage
 

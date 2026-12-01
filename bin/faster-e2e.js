@@ -31,7 +31,11 @@ try {
   if (cmd === 'start') console.log(JSON.stringify(await ensureBroker()));
   else if (cmd === 'status') { const s = await status().catch(() => null); console.log(flag('json') ? JSON.stringify(s ?? { running: false }) : s ?? 'broker is not running'); }
   else if (cmd === 'stop') { await stop().catch(() => {}); console.log('stopped'); }
-  else if (cmd === 'guide') process.stdout.write(fs.readFileSync(new URL('../docs/agents.md', import.meta.url), 'utf8'));
+  else if (cmd === 'guide') { // the "For AI agents" section of the README, with in-page links pointed at the repository
+    const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+    const section = readme.split('<!-- agents:start -->')[1].split('<!-- agents:end -->')[0].trim();
+    process.stdout.write(section.replace('## For AI agents', '## Running browser tests on this machine (faster-e2e)').replace(/\]\(#/g, '](https://github.com/bachdx2812/faster-e2e#') + '\n');
+  }
   else if (cmd === 'endpoint') {
     const { wsEndpoint, cdpEndpoint } = await endpoint(browserOpts());
     console.log(JSON.stringify({ wsEndpoint, cdpEndpoint }));

@@ -1,6 +1,6 @@
 {
   "name": "faster-e2e",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Fast, light Playwright e2e for web services and web games when many AI coding agents share one machine: machine-wide queue, shared browser, GPU profile for games, optional Lightpanda",
   "main": "src/index.js",
   "keywords": [
@@ -51,7 +51,6 @@
   "files": [
     "src",
     "bin",
-    "docs",
     "README.md",
     "LICENSE"
   ],

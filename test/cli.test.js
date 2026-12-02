@@ -54,3 +54,15 @@ test('a home directory too deep for a Unix socket still gets a broker', { skip: 
     assert.equal(JSON.parse(cli('status', '--json').stdout).served >= 0, true);   // the default-home broker is a different one
   } finally { cliIn(deep, 'stop'); }
 });
+
+test('run gives Node commands a shared compile cache, unless one is set or it is switched off', () => {
+  const show = () => cli('run', '--no-slot', '--', process.execPath, '-e', 'console.log(process.env.NODE_COMPILE_CACHE ?? "none")').stdout.trim();
+  assert.equal(show(), path.join(home, 'compile-cache'));
+  try {
+    process.env.NODE_COMPILE_CACHE = '/somewhere/else';
+    assert.equal(show(), '/somewhere/else');
+    delete process.env.NODE_COMPILE_CACHE;
+    process.env.FASTER_E2E_COMPILE_CACHE = '0';
+    assert.equal(show(), 'none');
+  } finally { delete process.env.NODE_COMPILE_CACHE; delete process.env.FASTER_E2E_COMPILE_CACHE; }
+});

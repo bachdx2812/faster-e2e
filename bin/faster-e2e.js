@@ -2,6 +2,8 @@
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { ensureBroker, status, stop, acquireSlot, endpoint } from '../src/index.js';
+import path from 'node:path';
+import { home } from '../src/paths.js';
 
 const HELP = `faster-e2e — machine-wide e2e queue and shared browser
 
@@ -45,6 +47,9 @@ try {
   else if (cmd === 'run') {
     if (!rest.length) die(HELP);
     const env = { ...process.env };
+    // Node's on-disk compile cache: every run otherwise re-compiles the test runner's own JavaScript
+    // (measured: 10-15% of the Node-side CPU of a Playwright run). Older Node versions ignore the variable.
+    if (!env.NODE_COMPILE_CACHE && process.env.FASTER_E2E_COMPILE_CACHE !== '0') env.NODE_COMPILE_CACHE = path.join(home(), 'compile-cache');
     if (flag('browser')) {
       const b = await endpoint(browserOpts());
       env.FASTER_E2E_WS_ENDPOINT = b.wsEndpoint;

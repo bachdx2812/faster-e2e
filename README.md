@@ -8,6 +8,7 @@ When several agents each run `playwright test` at the same time, every one of th
 
 - **A machine-wide queue.** At most N browser tests run at once across every agent and every project (default N = CPU cores / 2, FIFO). Time spent waiting in the queue does not count against the test timeout.
 - **A shared browser server.** All agents connect to one Chromium headless shell instead of launching one each. Every test still gets its own isolated context.
+- **Test impact.** Each passing test is recorded with the files of your repository its pages loaded. `--affected` then skips the tests nothing has changed for.
 - **An optional Lightpanda engine.** [Lightpanda](https://lightpanda.io) is a headless browser that skips rendering. One env var switches a suite to it, with no test changes.
 
 A broker process starts automatically on first use and exits after 10 minutes of inactivity. There is nothing to run by hand.
@@ -35,6 +36,22 @@ Run from the project directory. If the package is missing and you may add dev de
 No code changes are needed for any of these. `run` waits for a free slot, runs your command unchanged, and exits with your command's exit code.
 
 If the project's tests already import `test` from a fixtures file that calls `fast(base)`, plain `npx playwright test` is already queued and shared: do not wrap it again.
+
+### Run only what your change can affect
+
+In a project whose tests use `fast()`, add `--affected` while you iterate:
+
+```bash
+npx faster-e2e run --no-slot --affected -- npx playwright test
+```
+
+Every test that passes under `faster-e2e run` is recorded with the files its pages loaded (through source maps for bundled code). With `--affected`, a test is skipped while none of those files, nor its own spec file, has changed since it passed. One line on stderr says how many tests were skipped and which changed files were counted. `npx faster-e2e affected` shows the decision for each test, with the reason, without running anything.
+
+- Skipped tests show as `skipped` in the report. That is not a failure and not a pass: nothing was checked.
+- A change to a file no test loads in the browser (server code, config, a lockfile, a helper the specs import) makes every test run. That is the safe answer, not a bug.
+- New tests, tests that failed last time, and tests that were never recorded always run.
+- It cannot see everything: a file the server also uses but some test only reaches through the server, a database or an environment change. **Run the whole suite, without `--affected`, before you call the work done.**
+- Nothing is recorded for tests that do not use `fast()`; with `run --browser` alone, `--affected` skips nothing.
 
 ### Pick the profile
 
@@ -79,6 +96,7 @@ Keep that command running in the background while you work and kill it when you 
 | `Lightpanda binary not found` | Drop `--engine lightpanda`, or install `@lightpanda/browser` |
 | `could not start the broker` | `~/.faster-e2e` must be writable; then `npx faster-e2e start` |
 | `the shared browser is Chromium, but this project asked for firefox` (or `webkit`) | Run that project without `--browser`: `npx faster-e2e run -- npx playwright test`. It still queues, with its own browser |
+| `--affected` skips nothing | The tests must use `fast()` and must have passed once under `faster-e2e run`. `npx faster-e2e affected` prints the reason for each test |
 | The CDP port is taken | Set `FASTER_E2E_CDP_PORT` to a free port |
 | `launchOptions` from the Playwright config have no effect | With `run --browser`, Playwright connects to the shared browser and skips them. Use `--profile` for GPU rendering, or the `fast()` wrapper, which honours them |
 
@@ -203,11 +221,15 @@ The third argument takes `profile` and, if Playwright is not installed in the cu
 | `FASTER_E2E_IDLE_MS` | `600000` | Idle time before the broker shuts itself down |
 | `FASTER_E2E_BROWSER_GRACE_MS` | `30000` | How long an unused shared browser is kept before it is closed |
 | `FASTER_E2E_COMPILE_CACHE` | on | `0` = `faster-e2e run` does not set `NODE_COMPILE_CACHE` for the command |
+| `FASTER_E2E_IMPACT` | on | `0` = record nothing and skip nothing (see [Test impact](#test-impact)) |
+| `FASTER_E2E_IMPACT_IGNORE` | | Comma-separated globs of files whose changes never make a test run, for example `docs/**,*.snap` |
 
 ### CLI
 
 ```bash
 npx faster-e2e run [--browser] [--no-slot] -- <cmd>   # queue any command; optionally give it the shared browser
+npx faster-e2e run --affected -- <cmd>                # also skip fast() tests nothing has changed for
+npx faster-e2e affected [--json]                      # which recorded tests --affected would run, and why
 npx faster-e2e endpoint [--cdp]                       # print a shared browser's endpoint, hold it until killed
 npx faster-e2e status [--json]                        # slots, running, queued, shared browsers
 npx faster-e2e stop                                   # stop the broker and shared browsers
@@ -234,6 +256,31 @@ curl -sN --unix-socket $SOCK "http://x/slot?who=me"    # prints "wait", then "go
 | `GET /browser?engine=&version=&pw=&opts=` | Starts or finds a shared browser; returns `{ wsEndpoint, key }`. `pw` is the absolute path of the project's `playwright-core`, `opts` its JSON launch options. |
 | `GET /hold?key=<key>` | Keeps that browser alive while the connection is open. |
 | `GET /stop` | Shuts the broker and its browsers down. |
+
+## Test impact
+
+The cheapest test is the one that does not run. `faster-e2e run` records, for every test that passes under `fast()`, which files of the repository its pages loaded; `faster-e2e run --affected` skips a test while none of them has changed.
+
+How a test's files are found:
+
+- Every request the test's pages make is noted, in the test's own contexts and in any it creates with `browser.newContext()`.
+- A request to the local server (or the project's `baseURL` host, or a `file:` URL) is matched to a file git knows about: by its path, or by the end of its path when the server serves a subdirectory such as `public/`.
+- For scripts and stylesheets the source map is read too, so a bundle stands for the source files it was built from. Checked against a Vite dev server and a Vite production build with `build.sourcemap`; `webpack://` source paths are handled, but covered by a unit test only.
+
+What makes a test run again:
+
+| Change | Tests that run |
+|---|---|
+| A file a test loaded, or its own spec file | That test |
+| A file no recorded test loads in the browser: server code, config, a lockfile, a helper imported by the specs | All of them, since nothing says which depend on it |
+| Docs (`*.md`, `LICENSE`), `.github/`, the tests' output directory, anything matching `FASTER_E2E_IMPACT_IGNORE` | None |
+| Nothing, but the test failed last time, is new, or none of its scripts can be traced to a file (bundles without source maps) | That test |
+
+"Changed" means the file's content differs from when the test last passed, whether or not it was committed. Records are kept per checkout under `~/.faster-e2e/impact/`, so git worktrees do not mix.
+
+Limits. The record only knows what the browser loaded. A file used by both the browser and the server is tied to the tests that loaded it in the browser; a test that reaches it only through the server is not re-run for it. A bundle without a source map is invisible: if some of a page's bundles have maps and others do not, only the mapped ones count. State outside the repository (a database, environment variables, a service the app calls) is not seen at all. Use `--affected` for the loop while you work, and run the whole suite before merging.
+
+Measured on 30 small tests (two spec files, two workers, shared browser, mean of 10 runs each): recording added 3% to the run (1.20 s to 1.24 s). With nothing changed, `--affected` finished in 0.41 s. With a change touching one of the two spec files' pages, 15 tests ran and 15 were skipped, in 1.10 s: the tests that remained were all in one file, so one worker ran them in sequence. The saving in wall time depends on how the remaining tests spread over workers; the saving in browser work is the share of tests skipped.
 
 ## Lightpanda engine
 
@@ -314,6 +361,7 @@ The last row is what the `game` profile does. A single agent used 3.8 s of CPU w
 - A shared browser means agents share one browser process. If your tests measure frame rate or CPU of the page itself, other agents' pages in the same browser can skew that; use `shared: false` (or `FASTER_E2E_SHARED=0`) and rely on the queue.
 - The queue only governs browser tests. Dev servers, builds and type checks from other agents still compete for CPU unless you wrap them in `faster-e2e run --`.
 - Every test wrapped by `fast()` takes a slot, including tests that never open a page. Import Playwright's plain `test` in API-only spec files.
+- `--affected` skips a test on the evidence of what its pages loaded last time. It cannot see server-only dependencies or state outside the repository; see [Test impact](#test-impact) for the limits.
 - Only the test body is queued. Browser work in `beforeAll` hooks or worker-scoped fixtures runs outside a slot.
 - If the shared browser crashes, every test connected to it fails at once. Playwright then starts fresh workers, which get a new browser.
 - Agents must share the same home directory to share one broker. Agents in separate containers or with different `HOME`s each get their own queue.

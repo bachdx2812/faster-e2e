@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acquireSlot, sharedBrowser } from './client.js';
+import { Recorder } from './impact.js';
 export { acquireSlot, ensureBroker, status, stop } from './client.js';
 
 // Finds the project's playwright-core. It is a transitive dependency, so with strict package
@@ -106,6 +107,15 @@ export async function withSlot(fn, who = path.basename(process.cwd())) {
   try { return await fn(); } finally { release(); }
 }
 
+// A worker runs one test at a time, so "the requests of the current test" can be a module variable.
+let recorder, requests = null;
+function watch(browser) {
+  const note = context => context.on('request', r => requests?.add(r.resourceType() + ' ' + r.url()));
+  browser.contexts().forEach(note);
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (...args) => { const context = await newContext(...args); note(context); return context; };
+}
+
 /**
  * Wraps Playwright Test's `test`:
  *   import { test as base } from '@playwright/test';
@@ -123,6 +133,14 @@ export function fast(base, opts = {}) {
   const queue = opts.queue ?? (process.env.FASTER_E2E_QUEUE ? process.env.FASTER_E2E_QUEUE !== '0' : engine !== 'lightpanda');
   const fixtures = {};
 
+  // Test impact (see impact.js). Only under `faster-e2e run`, which decides what to skip before the tests start.
+  const impact = process.env.FASTER_E2E_IMPACT_PLAN ? (recorder ||= new Recorder(process.env.FASTER_E2E_IMPACT_PLAN)) : null;
+  if (impact?.on) fixtures._fasterE2EImpact = [async ({}, use, testInfo) => {
+    testInfo.skip(impact.skips(testInfo.testId), 'faster-e2e --affected: nothing this test loads has changed since it passed');
+    requests = new Set();
+    try { await use(); } finally { const seen = requests; requests = null; await impact.save(testInfo, seen).catch(() => {}); }
+  }, { auto: true, timeout: 60_000 }];   // listed before the queue: a skipped test takes no slot
+
   if (queue) fixtures._fasterE2ESlot = [async ({}, use, testInfo) => {
     const release = await acquireSlot(path.basename(testInfo.config.rootDir) + ': ' + testInfo.title);
     try { await use(); } finally { release(); }
@@ -136,8 +154,10 @@ export function fast(base, opts = {}) {
     const browser = browserName !== 'chromium' || (!launchShared && engine !== 'lightpanda')
       ? await playwright[browserName].launch(options)
       : await connectShared(playwright.chromium, { engine, launchOptions: launchShared, slowMo: options.slowMo, resolveFrom: [workerInfo.config.rootDir, process.cwd()] });
+    if (impact?.on) watch(browser);
     try { await use(browser); } finally { await browser.close().catch(() => {}); }
   }, { scope: 'worker', timeout: 90_000 }];
+  else if (impact?.on) fixtures.browser = [async ({ browser }, use) => { watch(browser); await use(browser); }, { scope: 'worker' }];
 
   return base.extend(fixtures);
 }
